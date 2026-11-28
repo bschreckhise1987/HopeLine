@@ -24,6 +24,11 @@ final class AuthManager: ObservableObject {
     // The most recent authentication error, shown by the login UI.
     @Published var errorMessage: String?
 
+    // True when the user opened the password reset link from
+    // their email and still needs to choose a new password.
+    // The app answers by showing the new password screen.
+    @Published var isResettingPassword = false
+
     // The shared Supabase client that handles all auth requests.
     private let supabase = SupabaseManager.shared.client
 
@@ -41,9 +46,18 @@ final class AuthManager: ObservableObject {
     // session restore, token refresh) and updates the published state the
     // rest of the app observes.
     private func listenForAuthChanges() async {
-        for await (_, session) in await supabase.auth.authStateChanges {
+        for await (event, session) in await supabase.auth.authStateChanges {
+
             isAuthenticated = session != nil
             isLoading = false
+
+            // Opening the password reset link from the reset
+            // email signs the user in and reports a recovery
+            // event, which is the app's cue to show the new
+            // password screen.
+            if event == .passwordRecovery {
+                isResettingPassword = true
+            }
         }
     }
 
@@ -84,6 +98,30 @@ final class AuthManager: ObservableObject {
             try await supabase.auth.signIn(
                 email: email,
                 password: password
+            )
+        } catch {
+            errorMessage = error.localizedDescription
+            throw error
+        }
+    }
+
+    // MARK: - Reset Password
+
+    // Emails the user a password reset link. The link opens
+    // HopeLine through the hopeline:// URL scheme, which signs
+    // the user in and triggers the new password screen.
+    func resetPassword(
+        email: String
+    ) async throws {
+
+        errorMessage = nil
+
+        do {
+            try await supabase.auth.resetPasswordForEmail(
+                email,
+                redirectTo: URL(
+                    string: "hopeline://reset-password"
+                )
             )
         } catch {
             errorMessage = error.localizedDescription

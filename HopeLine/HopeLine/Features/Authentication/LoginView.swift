@@ -59,6 +59,11 @@ struct LoginView: View {
                         password.isEmpty ||
                         isLoggingIn
                     )
+
+                    NavigationLink("Forgot Password?") {
+                        ForgotPasswordView()
+                    }
+                    .font(.footnote)
                 }
 
                 Section {

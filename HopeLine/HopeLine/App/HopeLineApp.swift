@@ -76,6 +76,25 @@ struct HopeLineApp: App {
                             alwaysShowLabels
                     )
                 )
+                .onOpenURL { url in
+
+                    // Auth links that leave the app (like the
+                    // password reset email) come back through
+                    // here; the Supabase client turns the link
+                    // into a signed-in session.
+                    SupabaseManager
+                        .shared
+                        .client
+                        .auth
+                        .handle(url)
+                }
+                .sheet(
+                    isPresented:
+                        $authManager.isResettingPassword
+                ) {
+
+                    ResetPasswordView()
+                }
         }
     }
 }
