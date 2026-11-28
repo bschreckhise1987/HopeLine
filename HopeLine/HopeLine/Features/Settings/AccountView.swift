@@ -230,12 +230,7 @@ struct AccountView: View {
     // The editable profile fields.
     private var profileSection: some View {
 
-        Section(
-            "Your Profile",
-            footer: Text(
-                "Your display name is how HopeLine greets you. Your bio, recovery goal, and sobriety date stay private to your account."
-            )
-        ) {
+        Section {
 
             TextField(
                 "Display Name",
@@ -266,6 +261,16 @@ struct AccountView: View {
                     displayedComponents: .date
                 )
             }
+        } header: {
+
+            Text(
+                "Your Profile"
+            )
+        } footer: {
+
+            Text(
+                "Your display name is how HopeLine greets you. Your bio, recovery goal, and sobriety date stay private to your account."
+            )
         }
     }
 
@@ -311,12 +316,7 @@ struct AccountView: View {
     // The new password fields and update button.
     private var passwordSection: some View {
 
-        Section(
-            "Change Password",
-            footer: Text(
-                "Choose a new password for signing into HopeLine. You stay signed in on this device."
-            )
-        ) {
+        Section {
 
             SecureField(
                 "New Password",
@@ -353,6 +353,16 @@ struct AccountView: View {
             .disabled(
                 newPassword.isEmpty
                     || isChangingPassword
+            )
+        } header: {
+
+            Text(
+                "Change Password"
+            )
+        } footer: {
+
+            Text(
+                "Choose a new password for signing into HopeLine. You stay signed in on this device."
             )
         }
     }
