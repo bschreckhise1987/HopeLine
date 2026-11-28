@@ -682,10 +682,16 @@ def delete_stale_rows():
     This function should only be called when all configured sources
     completed successfully.
     """
+    # The '+' in '+00:00' is read as a space inside a URL
+    # query string, which Postgres rejects. 'Z' notation
+    # says the same thing (UTC) and is URL-safe.
     cutoff = (
         datetime.now(timezone.utc)
         - timedelta(days=STALE_AFTER_DAYS)
-    ).isoformat()
+    ).isoformat().replace(
+        "+00:00",
+        "Z",
+    )
     resp = requests.delete(
         (
             f"{SUPABASE_URL}"
