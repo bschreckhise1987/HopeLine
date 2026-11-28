@@ -11,6 +11,10 @@ import Supabase
 // The account management screen: shows the signed-in email,
 // edits the user's profile (display name, bio, recovery goal,
 // sobriety start date), and changes the account password.
+//
+// The body is split into small section properties because one
+// large expression takes too long for the compiler to
+// type-check.
 struct AccountView: View {
 
     // MARK: - Account State
@@ -73,169 +77,96 @@ struct AccountView: View {
     // MARK: - Body
 
     var body: some View {
+        passwordAlerts
+    }
+
+    // The password alerts, layered on top of the
+    // profile alerts.
+    private var passwordAlerts: some View {
+
+        profileAlerts
+            .alert(
+                "Password Updated",
+                isPresented: $showPasswordConfirmation
+            ) {
+
+                Button(
+                    "OK",
+                    role: .cancel
+                ) { }
+            } message: {
+
+                Text(
+                    "Your password has been changed."
+                )
+            }
+            .alert(
+                "Couldn't Change Password",
+                isPresented: $showPasswordError
+            ) {
+
+                Button(
+                    "OK",
+                    role: .cancel
+                ) { }
+            } message: {
+
+                Text(
+                    passwordErrorMessage ??
+                        "Something went wrong. Please try again."
+                )
+            }
+    }
+
+    // The profile alerts, layered on top of the form.
+    private var profileAlerts: some View {
+
+        form
+            .alert(
+                "Changes Saved",
+                isPresented: $showSavedConfirmation
+            ) {
+
+                Button(
+                    "OK",
+                    role: .cancel
+                ) { }
+            } message: {
+
+                Text(
+                    "Your profile has been saved."
+                )
+            }
+            .alert(
+                "Couldn't Save Profile",
+                isPresented: $showProfileError
+            ) {
+
+                Button(
+                    "OK",
+                    role: .cancel
+                ) { }
+            } message: {
+
+                Text(
+                    profileErrorMessage ??
+                        "Something went wrong. Please try again."
+                )
+            }
+    }
+
+    // The form itself with its navigation setup.
+    private var form: some View {
 
         Form {
 
-            // MARK: Account
+            accountSection
 
-            Section(
-                "Your Account"
-            ) {
+            profileSection
 
-                LabeledContent(
-                    "Email"
-                ) {
+            saveSection
 
-                    Text(
-                        email ?? "Not available"
-                    )
-                    .foregroundStyle(
-                        .secondary
-                    )
-                    .textSelection(
-                        .enabled
-                    )
-                }
-
-                if isLoading {
-
-                    HStack {
-
-                        Spacer()
-
-                        ProgressView(
-                            "Loading your profile..."
-                        )
-
-                        Spacer()
-                    }
-                    .padding(
-                        .vertical,
-                        8
-                    )
-                }
-            }
-
-
-            // MARK: Profile
-
-            Section(
-                "Your Profile",
-                footer: Text(
-                    "Your display name is how HopeLine greets you. Your bio, recovery goal, and sobriety date stay private to your account."
-                )
-            ) {
-
-                TextField(
-                    "Display Name",
-                    text: $displayName
-                )
-
-                TextField(
-                    "Bio",
-                    text: $bio
-                )
-
-                TextField(
-                    "Recovery Goal",
-                    text: $recoveryGoal
-                )
-
-                Toggle(
-                    "I track my sobriety date",
-                    isOn: $tracksSobrietyDate
-                )
-
-                if tracksSobrietyDate {
-
-                    DatePicker(
-                        "Sobriety Date",
-                        selection: $sobrietyDate,
-                        in: ...Date(),
-                        displayedComponents: .date
-                    )
-                }
-            }
-
-
-            // MARK: Save
-
-            Section {
-
-                Button {
-
-                    Task {
-                        await saveProfile()
-                    }
-                } label: {
-
-                    HStack {
-
-                        Spacer()
-
-                        if isSaving {
-                            ProgressView()
-                        } else {
-                            Text(
-                                "Save Changes"
-                            )
-                        }
-
-                        Spacer()
-                    }
-                }
-                .disabled(
-                    isLoading || isSaving
-                )
-            }
-
-
-            // MARK: Change Password
-
-            Section(
-                "Change Password",
-                footer: Text(
-                    "Choose a new password for signing into HopeLine. You stay signed in on this device."
-                )
-            ) {
-
-                SecureField(
-                    "New Password",
-                    text: $newPassword
-                )
-
-                SecureField(
-                    "Confirm New Password",
-                    text: $confirmPassword
-                )
-
-                Button {
-
-                    Task {
-                        await changePassword()
-                    }
-                } label: {
-
-                    HStack {
-
-                        Spacer()
-
-                        if isChangingPassword {
-                            ProgressView()
-                        } else {
-                            Text(
-                                "Update Password"
-                            )
-                        }
-
-                        Spacer()
-                    }
-                }
-                .disabled(
-                    newPassword.isEmpty
-                        || isChangingPassword
-                )
-            }
+            passwordSection
         }
         .navigationTitle(
             "Account"
@@ -246,66 +177,182 @@ struct AccountView: View {
         .task {
             await loadAccount()
         }
-        .alert(
-            "Changes Saved",
-            isPresented: $showSavedConfirmation
+    }
+
+
+    // MARK: - Account Section
+
+    // The read-only email row and loading indicator.
+    private var accountSection: some View {
+
+        Section(
+            "Your Account"
         ) {
 
-            Button(
-                "OK",
-                role: .cancel
-            ) { }
-        } message: {
+            LabeledContent(
+                "Email"
+            ) {
 
-            Text(
-                "Your profile has been saved."
+                Text(
+                    email ?? "Not available"
+                )
+                .foregroundStyle(
+                    .secondary
+                )
+                .textSelection(
+                    .enabled
+                )
+            }
+
+            if isLoading {
+
+                HStack {
+
+                    Spacer()
+
+                    ProgressView(
+                        "Loading your profile..."
+                    )
+
+                    Spacer()
+                }
+                .padding(
+                    .vertical,
+                    8
+                )
+            }
+        }
+    }
+
+
+    // MARK: - Profile Section
+
+    // The editable profile fields.
+    private var profileSection: some View {
+
+        Section(
+            "Your Profile",
+            footer: Text(
+                "Your display name is how HopeLine greets you. Your bio, recovery goal, and sobriety date stay private to your account."
+            )
+        ) {
+
+            TextField(
+                "Display Name",
+                text: $displayName
+            )
+
+            TextField(
+                "Bio",
+                text: $bio
+            )
+
+            TextField(
+                "Recovery Goal",
+                text: $recoveryGoal
+            )
+
+            Toggle(
+                "I track my sobriety date",
+                isOn: $tracksSobrietyDate
+            )
+
+            if tracksSobrietyDate {
+
+                DatePicker(
+                    "Sobriety Date",
+                    selection: $sobrietyDate,
+                    in: ...Date(),
+                    displayedComponents: .date
+                )
+            }
+        }
+    }
+
+
+    // MARK: - Save Section
+
+    // The Save Changes button.
+    private var saveSection: some View {
+
+        Section {
+
+            Button {
+
+                Task {
+                    await saveProfile()
+                }
+            } label: {
+
+                HStack {
+
+                    Spacer()
+
+                    if isSaving {
+                        ProgressView()
+                    } else {
+                        Text(
+                            "Save Changes"
+                        )
+                    }
+
+                    Spacer()
+                }
+            }
+            .disabled(
+                isLoading || isSaving
             )
         }
-        .alert(
-            "Couldn't Save Profile",
-            isPresented: $showProfileError
-        ) {
+    }
 
-            Button(
-                "OK",
-                role: .cancel
-            ) { }
-        } message: {
 
-            Text(
-                profileErrorMessage ??
-                    "Something went wrong. Please try again."
+    // MARK: - Change Password Section
+
+    // The new password fields and update button.
+    private var passwordSection: some View {
+
+        Section(
+            "Change Password",
+            footer: Text(
+                "Choose a new password for signing into HopeLine. You stay signed in on this device."
             )
-        }
-        .alert(
-            "Password Updated",
-            isPresented: $showPasswordConfirmation
         ) {
 
-            Button(
-                "OK",
-                role: .cancel
-            ) { }
-        } message: {
-
-            Text(
-                "Your password has been changed."
+            SecureField(
+                "New Password",
+                text: $newPassword
             )
-        }
-        .alert(
-            "Couldn't Change Password",
-            isPresented: $showPasswordError
-        ) {
 
-            Button(
-                "OK",
-                role: .cancel
-            ) { }
-        } message: {
+            SecureField(
+                "Confirm New Password",
+                text: $confirmPassword
+            )
 
-            Text(
-                passwordErrorMessage ??
-                    "Something went wrong. Please try again."
+            Button {
+
+                Task {
+                    await changePassword()
+                }
+            } label: {
+
+                HStack {
+
+                    Spacer()
+
+                    if isChangingPassword {
+                        ProgressView()
+                    } else {
+                        Text(
+                            "Update Password"
+                        )
+                    }
+
+                    Spacer()
+                }
+            }
+            .disabled(
+                newPassword.isEmpty
+                    || isChangingPassword
             )
         }
     }
