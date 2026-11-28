@@ -477,7 +477,8 @@ struct MeetingsView: View {
     // and search text are applied — this is what the list shows.
     private var filteredMeetings: [NearbyMeeting] {
 
-        nearbyMeetings.filter { meeting in
+        let meetings =
+            nearbyMeetings.filter { meeting in
 
             let matchesType: Bool
 
@@ -519,6 +520,37 @@ struct MeetingsView: View {
                     .localizedCaseInsensitiveContains(trimmedSearch)
 
             return matchesType && matchesSearch
+        }
+
+        // The database sorts by distance, but hundreds of
+        // meetings can share the same distance (same venue,
+        // or online meetings geocoded to the city center).
+        // Day and time break those ties so the list reads in
+        // schedule order instead of a random jumble.
+        return meetings.sorted {
+            first, second in
+
+            if
+                first.distanceMiles !=
+                    second.distanceMiles {
+
+                return
+                    (first.distanceMiles ?? 0)
+                        < (second.distanceMiles ?? 0)
+            }
+
+            if
+                first.weekdayIndex !=
+                    second.weekdayIndex {
+
+                return
+                    first.weekdayIndex
+                        < second.weekdayIndex
+            }
+
+            return
+                (first.meetingTime ?? "")
+                    < (second.meetingTime ?? "")
         }
     }
 }
@@ -776,6 +808,39 @@ private enum MeetingFilter:
 // Joins address, city, and state into one readable line, or a
 // fallback when the meeting has no address on file.
 private extension NearbyMeeting {
+
+    // The meeting's day as a sortable index
+    // (Sunday = 0), used to order meetings that
+    // share the same distance.
+    var weekdayIndex: Int {
+
+        switch meetingDay {
+
+        case "Sunday":
+            return 0
+
+        case "Monday":
+            return 1
+
+        case "Tuesday":
+            return 2
+
+        case "Wednesday":
+            return 3
+
+        case "Thursday":
+            return 4
+
+        case "Friday":
+            return 5
+
+        case "Saturday":
+            return 6
+
+        default:
+            return 7
+        }
+    }
 
     var locationDescription: String {
 

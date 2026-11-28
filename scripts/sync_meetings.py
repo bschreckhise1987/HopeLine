@@ -302,23 +302,44 @@ def _address_parts(meeting):
             part.strip()
             for part in str(formatted).split(",")
         ]
+        # 'Street, City, ST ZIP, USA' carries a street address.
         if len(parts) >= 4:
             address = address or parts[0]
             city = parts[1]
-            state_zip = parts[2].split()
-            if state_zip:
-                state = state or state_zip[0]
-                postal_code = (
-                    postal_code
-                    or state_zip[-1]
-                )
+            tokens = parts[2].split()
+            if tokens:
+                state = state or tokens[0]
+                if len(tokens) > 1:
+                    postal_code = (
+                        postal_code
+                        or tokens[-1]
+                    )
             country = (
                 country
                 or parts[-1]
             )
-        elif len(parts) >= 2:
-            address = address or parts[0]
-            city = parts[1]
+        # 'City, ST, USA' has no street (common for online
+        # meetings, which geocode to the city center).
+        elif len(parts) == 3:
+            city = parts[0]
+            tokens = parts[1].split()
+            if tokens:
+                state = state or tokens[0]
+                if len(tokens) > 1:
+                    postal_code = (
+                        postal_code
+                        or tokens[-1]
+                    )
+            country = (
+                country
+                or parts[2]
+            )
+        # 'City, ST' is the minimum usable form.
+        elif len(parts) == 2:
+            city = parts[0]
+            tokens = parts[1].split()
+            if tokens:
+                state = state or tokens[0]
     if country in (None, "", "USA"):
         country = "US"
     return address, city, state, postal_code, country
