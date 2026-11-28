@@ -90,7 +90,7 @@ struct SettingsView: View {
 
                     NavigationLink {
 
-                        AccountPlaceholderView()
+                        AccountView()
 
                     } label: {
 
@@ -1169,28 +1169,6 @@ private struct ScriptureSettingsView:
         .navigationBarTitleDisplayMode(
             .inline
         )
-    }
-}
-
-
-// MARK: - Account Placeholder
-
-// Temporary screen for Account management until that feature is built.
-private struct AccountPlaceholderView:
-    View {
-
-    var body: some View {
-
-        ContentUnavailableView(
-            "Account Settings",
-            systemImage:
-                "person.crop.circle",
-            description:
-                Text(
-                    "Account management options will be added here."
-                )
-        )
-        .navigationTitle("Account")
     }
 }
 

@@ -1,51 +1,59 @@
 #!/usr/bin/env python3
 """
 HopeLine nationwide meeting sync.
-
-Pulls every published NA meeting from the US BMLT root servers
-(free, no API key) in the open Meeting Guide JSON format, then upserts
-them into the Supabase `meetings` table and removes stale rows.
-
+Syncs NA meetings from US BMLT root servers and AA meetings from
+configured Meeting Guide JSON feeds into the Supabase `meetings` table.
+NA:
+    Uses the public BMLT root-server network.
+AA:
+    Uses Meeting Guide-compatible JSON feeds configured through
+    the AA_FEED_URLS environment variable.
 Usage:
     export SUPABASE_URL="https://your-project.supabase.co"
     export SUPABASE_SERVICE_ROLE_KEY="your-service-role-key"
+    # Optional AA feeds, separated by commas:
+    export AA_FEED_URLS="https://example.org/meetings.json,https://example2.org/feed"
     python3 sync_meetings.py
-
-Run it once to seed the table, then re-run weekly to stay current
-(venues move, meetings close). Can be automated free with a
-GitHub Actions scheduled workflow.
-
-Note: a few root servers sit behind bot-protection pages that
-occasionally reject scripted requests. Those servers are logged as
-FAILED and skipped — just re-run the script later; the upsert makes
-re-runs safe.
+The default AA feed is the Oklahoma City Intergroup meeting list,
+served in 12-step-meeting-list (TSML) JSON format through the
+aaoklahoma.org data endpoint.
+The script can safely be re-run because meetings are upserted using
+meeting_guide_id.
+If any configured source fails, stale-row cleanup is skipped so a
+temporary server outage does not cause meetings from that source to
+eventually disappear.
 """
-
 import os
 import sys
 import json
 import time
 from datetime import datetime, timedelta, timezone
-
+from urllib.parse import urlparse
 import requests
-
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
-
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
-SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
-
-if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
-    sys.exit("Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY environment variables first.")
-
-SERVER_LIST_URL = (
-    "https://raw.githubusercontent.com/bmlt-enabled/aggregator/main/serverList.json"
+SUPABASE_SERVICE_ROLE_KEY = os.environ.get(
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "",
 )
-
+if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
+    sys.exit(
+        "Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY "
+        "environment variables first."
+    )
+# ---------------------------------------------------------------------------
+# NA / BMLT configuration
+# ---------------------------------------------------------------------------
+SERVER_LIST_URL = (
+    "https://raw.githubusercontent.com/"
+    "bmlt-enabled/aggregator/main/serverList.json"
+)
 # US root servers from the canonical BMLT server list.
-# (Worldwide servers like NZ, India, Germany are excluded on purpose —
-#  this app targets nationwide US coverage.)
+#
+# Worldwide servers are intentionally excluded because HopeLine currently
+# targets nationwide US coverage.
 US_SERVER_IDS = {
     "100",  # Texas, Louisiana, Mississippi, Arkansas
     "101",  # Metro Richmond (VA/DC)
@@ -75,272 +83,834 @@ US_SERVER_IDS = {
     "157",  # Chicagoland Region
     "164",  # NA Utah
 }
-
+# ---------------------------------------------------------------------------
+# AA Meeting Guide configuration
+# ---------------------------------------------------------------------------
+# Set AA_FEED_URLS as a comma-separated environment variable to override
+# or extend the default feeds.
+#
+# Example:
+#
+# export AA_FEED_URLS="https://example.org/feed.json,https://example2.org/feed"
+#
+# Each URL should return a Meeting Guide-compatible JSON array.
+#
+# The default feed is the Oklahoma City Intergroup meeting list served by
+# aaoklahoma.org in TSML JSON format (the same format the
+# 12-step-meeting-list WordPress plugin uses).
+DEFAULT_AA_FEED_URLS = (
+    "https://aaoklahoma.org/wp-admin/"
+    "admin-ajax.php?action=meetings"
+)
+AA_FEED_URLS = [
+    url.strip()
+    for url in os.environ.get(
+        "AA_FEED_URLS",
+        DEFAULT_AA_FEED_URLS,
+    ).split(",")
+    if url.strip()
+]
+# ---------------------------------------------------------------------------
+# General configuration
+# ---------------------------------------------------------------------------
 BATCH_SIZE = 500
 STALE_AFTER_DAYS = 45
-RETRY_PAUSE_SECONDS = 8   # pause before retrying a rate-limited server
+RETRY_PAUSE_SECONDS = 8
 REQUEST_HEADERS = {
-    # BMLT servers reject the default python-requests user
-    # agent with a 406, so identify ourselves instead
-    "User-Agent": "HopeLine-Meeting-Sync/1.0 (student capstone project)",
+    "User-Agent": (
+        "HopeLine-Meeting-Sync/2.0 "
+        "(student capstone project)"
+    ),
 }
-
 WEEKDAYS = [
-    "Sunday", "Monday", "Tuesday", "Wednesday",
-    "Thursday", "Friday", "Saturday",
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
 ]
-
 # ---------------------------------------------------------------------------
-# Fetch servers
+# General helpers
 # ---------------------------------------------------------------------------
-
-
-def fetch_us_servers():
-    resp = requests.get(SERVER_LIST_URL, timeout=30, headers=REQUEST_HEADERS)
-    resp.raise_for_status()
-    servers = json.loads(resp.text)
-    # ids may arrive as strings or ints depending on the source,
-    # so normalize before comparing
-    return [
-        s for s in servers
-        if str(s.get("id", "")) in US_SERVER_IDS
-    ]
-
-
-# ---------------------------------------------------------------------------
-# Fetch + transform meetings
-# ---------------------------------------------------------------------------
-
-
-def _get_json(url):
-    """GET a URL, retrying once if the server returns an HTML
-    'one moment please' interstitial instead of JSON."""
-    for attempt in (1, 2):
-        resp = requests.get(url, timeout=120, headers=REQUEST_HEADERS)
-        resp.raise_for_status()
-        if resp.text.lstrip().startswith("["):
-            return resp.json()
-        if attempt == 1:
-            time.sleep(RETRY_PAUSE_SECONDS)
-    raise RuntimeError("server returned an HTML page instead of JSON "
-                       "(bot protection or outage)")
-
-
-def fetch_meetings(root_url):
-    """All meetings from one root server.
-
-    Tries the Meeting Guide (TSML) format first — the same format the
-    HopeLine app uses. Older root servers don't support it, so it falls
-    back to the standard BMLT JSON format and converts the fields.
-    """
-    base = root_url.rstrip("/")
-
-    try:
-        return _get_json(
-            base + "/client_interface/tsml/?switcher=GetSearchResults"
-        ), "tsml"
-    except Exception:
-        pass
-
-    return _get_json(
-        base + "/client_interface/json/?switcher=GetSearchResults"
-    ), "bmlt"
-
-
 def _hhmm(value):
-    """'19:30:00' -> '19:30'; returns None if unusable."""
+    """
+    Convert a meeting time to HH:MM.
+    Examples:
+        '19:30:00' -> '19:30'
+        '19:30'    -> '19:30'
+    """
     if not value:
         return None
+    value = str(value)
     parts = value.split(":")
-    return ":".join(parts[:2]) if len(parts) >= 2 else value
-
-
+    if len(parts) >= 2:
+        return ":".join(parts[:2])
+    return value
 def _end_time(start_time, duration):
-    """'19:30' + '01:15:00' -> '20:45'"""
+    """
+    Calculate an end time from a starting time and duration.
+    Example:
+        '19:30' + '01:15:00' -> '20:45'
+    """
     if not start_time or not duration:
         return None
     try:
-        h, m = (int(x) for x in start_time.split(":")[:2])
-        dh, dm = (int(x) for x in duration.split(":")[:2])
-        total = (h * 60 + m + dh * 60 + dm) % (24 * 60)
-        return f"{total // 60:02d}:{total % 60:02d}"
-    except (ValueError, ZeroDivisionError):
+        h, m = (
+            int(x)
+            for x in str(start_time).split(":")[:2]
+        )
+        dh, dm = (
+            int(x)
+            for x in str(duration).split(":")[:2]
+        )
+        total = (
+            h * 60
+            + m
+            + dh * 60
+            + dm
+        ) % (24 * 60)
+        return (
+            f"{total // 60:02d}:"
+            f"{total % 60:02d}"
+        )
+    except (ValueError, TypeError, ZeroDivisionError):
         return None
-
-
-def to_row(meeting, server_id, fmt):
-    """Map one meeting record (either format) to one Supabase row."""
-    if fmt == "tsml":
-        # Meeting Guide JSON format
-        coordinates = meeting.get("coordinates") or ""
-        lat, lng = None, None
-        if "," in coordinates:
+def _get_json(url):
+    """
+    GET JSON from a URL.
+    Retries once if the server returns something other than JSON,
+    which can happen with temporary bot-protection or outage pages.
+    """
+    last_error = None
+    for attempt in (1, 2):
+        try:
+            resp = requests.get(
+                url,
+                timeout=120,
+                headers=REQUEST_HEADERS,
+            )
+            resp.raise_for_status()
             try:
-                lat_s, lng_s = coordinates.split(",", 1)
-                lat, lng = float(lat_s), float(lng_s)
-            except ValueError:
-                pass
-
-        day = meeting.get("day")
-        slug = meeting.get("slug") or ""
-        # slugs are generated as {name-slug}-{meeting id}; prefix the
-        # server id so ids stay unique across servers and stable across
-        # endpoint formats
-        meeting_id = slug.rsplit("-", 1)[-1] if slug else ""
-        conference_url = meeting.get("conference_url")
-
+                data = resp.json()
+            except ValueError as exc:
+                last_error = RuntimeError(
+                    "server returned a non-JSON response"
+                )
+                if attempt == 1:
+                    time.sleep(RETRY_PAUSE_SECONDS)
+                    continue
+                raise last_error from exc
+            return data
+        except requests.RequestException as exc:
+            last_error = exc
+            if attempt == 1:
+                time.sleep(RETRY_PAUSE_SECONDS)
+                continue
+    raise RuntimeError(
+        f"unable to retrieve JSON: {last_error}"
+    )
+def _safe_source_id(value):
+    """
+    Create a stable identifier suitable for use inside meeting IDs.
+    """
+    try:
+        parsed = urlparse(value)
+        source = (
+            parsed.netloc
+            + parsed.path
+        )
+        if not source:
+            source = value
+    except (TypeError, ValueError):
+        source = str(value)
+    cleaned = []
+    for char in source.lower():
+        if char.isalnum():
+            cleaned.append(char)
+        elif cleaned and cleaned[-1] != "-":
+            cleaned.append("-")
+    return "".join(cleaned).strip("-")[:100]
+def _num(value):
+    """
+    Convert a value to float when possible.
+    """
+    try:
+        if value in (None, ""):
+            return None
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+def _meeting_days(value):
+    """
+    Normalize a Meeting Guide day value into a list.
+    Supports either:
+        2
+    or:
+        [2, 4]
+    """
+    if isinstance(value, list):
+        values = value
+    else:
+        values = [value]
+    days = []
+    for item in values:
+        try:
+            day = int(item)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= day <= 6:
+            days.append(day)
+    return days
+def _coordinates(meeting):
+    """
+    Read meeting coordinates from common Meeting Guide representations.
+    """
+    latitude = None
+    longitude = None
+    coordinates = meeting.get("coordinates")
+    if isinstance(coordinates, str) and "," in coordinates:
+        try:
+            lat_text, lng_text = coordinates.split(",", 1)
+            latitude = float(lat_text.strip())
+            longitude = float(lng_text.strip())
+        except (TypeError, ValueError):
+            latitude = None
+            longitude = None
+    if latitude is None:
+        latitude = _num(meeting.get("latitude"))
+    if longitude is None:
+        longitude = _num(meeting.get("longitude"))
+    return latitude, longitude
+def _address_parts(meeting):
+    """
+    Read address fields from an AA meeting record.
+    Meeting Guide records provide separate address/city/state/
+    postal_code fields. TSML records (like the Oklahoma City
+    Intergroup feed) only provide formatted_address, so it is
+    parsed into its parts when the separate fields are missing.
+    """
+    address = meeting.get("address")
+    city = meeting.get("city")
+    state = meeting.get("state")
+    postal_code = meeting.get("postal_code")
+    country = meeting.get("country")
+    formatted = meeting.get("formatted_address")
+    if city is None and formatted:
+        parts = [
+            part.strip()
+            for part in str(formatted).split(",")
+        ]
+        if len(parts) >= 4:
+            address = address or parts[0]
+            city = parts[1]
+            state_zip = parts[2].split()
+            if state_zip:
+                state = state or state_zip[0]
+                postal_code = (
+                    postal_code
+                    or state_zip[-1]
+                )
+            country = (
+                country
+                or parts[-1]
+            )
+        elif len(parts) >= 2:
+            address = address or parts[0]
+            city = parts[1]
+    if country in (None, "", "USA"):
+        country = "US"
+    return address, city, state, postal_code, country
+# ---------------------------------------------------------------------------
+# Fetch NA BMLT servers
+# ---------------------------------------------------------------------------
+def fetch_us_servers():
+    """
+    Fetch the BMLT server list and return only configured US servers.
+    """
+    resp = requests.get(
+        SERVER_LIST_URL,
+        timeout=30,
+        headers=REQUEST_HEADERS,
+    )
+    resp.raise_for_status()
+    servers = resp.json()
+    return [
+        server
+        for server in servers
+        if str(server.get("id", "")) in US_SERVER_IDS
+    ]
+# ---------------------------------------------------------------------------
+# Fetch NA meetings
+# ---------------------------------------------------------------------------
+def fetch_na_meetings(root_url):
+    """
+    Fetch meetings from one BMLT root server.
+    Tries the Meeting Guide/TSML endpoint first and falls back to the
+    standard BMLT JSON endpoint.
+    """
+    base = root_url.rstrip("/")
+    try:
+        data = _get_json(
+            base
+            + "/client_interface/tsml/"
+            + "?switcher=GetSearchResults"
+        )
+        if isinstance(data, list):
+            return data, "tsml"
+    except Exception:
+        pass
+    data = _get_json(
+        base
+        + "/client_interface/json/"
+        + "?switcher=GetSearchResults"
+    )
+    if not isinstance(data, list):
+        raise RuntimeError(
+            "BMLT endpoint did not return a JSON array"
+        )
+    return data, "bmlt"
+# ---------------------------------------------------------------------------
+# Transform NA meeting
+# ---------------------------------------------------------------------------
+def na_to_row(meeting, server_id, fmt):
+    """
+    Map one NA meeting to a Supabase row.
+    """
+    # -----------------------------------------------------------------------
+    # BMLT Meeting Guide / TSML format
+    # -----------------------------------------------------------------------
+    if fmt == "tsml":
+        latitude, longitude = _coordinates(meeting)
+        days = _meeting_days(meeting.get("day"))
+        day = days[0] if days else None
+        slug = str(meeting.get("slug") or "")
+        meeting_id = ""
+        if slug:
+            meeting_id = slug.rsplit("-", 1)[-1]
+        if not meeting_id:
+            return None
+        conference_url = (
+            meeting.get("conference_url")
+            or meeting.get("virtual_meeting_link")
+        )
+        types = meeting.get("types") or []
+        if isinstance(types, list):
+            types_value = ",".join(
+                str(item)
+                for item in types
+            )
+        else:
+            types_value = str(types)
         return {
-            "meeting_guide_id": f"na-{server_id}-{meeting_id}" if meeting_id else None,
+            "meeting_guide_id": (
+                f"na-{server_id}-{meeting_id}"
+            ),
             "name": meeting.get("name"),
             "address": meeting.get("address"),
             "city": meeting.get("city"),
             "state": meeting.get("state"),
             "postal_code": meeting.get("postal_code"),
             "country": meeting.get("country"),
-            "latitude": lat,
-            "longitude": lng,
+            "latitude": latitude,
+            "longitude": longitude,
             "meeting_type": "NA",
-            "meeting_day": WEEKDAYS[day] if isinstance(day, int) and 0 <= day <= 6 else None,
-            "meeting_time": _hhmm(meeting.get("time")),
-            "end_time": _hhmm(meeting.get("end_time")),
-            "types": ",".join(meeting.get("types") or []),
+            "meeting_day": (
+                WEEKDAYS[day]
+                if day is not None
+                else None
+            ),
+            "meeting_time": _hhmm(
+                meeting.get("time")
+            ),
+            "end_time": _hhmm(
+                meeting.get("end_time")
+            ),
+            "types": types_value,
             "is_online": bool(conference_url),
             "online_url": conference_url,
-            "last_updated": datetime.now(timezone.utc).isoformat(),
+            "last_updated": (
+                datetime.now(timezone.utc).isoformat()
+            ),
         }
-
+    # -----------------------------------------------------------------------
     # Standard BMLT JSON format
-    def _num(value):
-        try:
-            return float(value) if value not in (None, "") else None
-        except (TypeError, ValueError):
-            return None
-
+    # -----------------------------------------------------------------------
+    meeting_id = meeting.get("id_bigint")
+    if meeting_id in (None, ""):
+        return None
     try:
-        weekday = int(meeting.get("weekday_tinyint", 0))
-        day_index = weekday - 1 if 1 <= weekday <= 7 else None
+        weekday = int(
+            meeting.get("weekday_tinyint", 0)
+        )
+        day_index = (
+            weekday - 1
+            if 1 <= weekday <= 7
+            else None
+        )
     except (TypeError, ValueError):
         day_index = None
-
-    start = _hhmm(meeting.get("start_time"))
-    virtual_link = meeting.get("virtual_meeting_link")
-
+    start = _hhmm(
+        meeting.get("start_time")
+    )
+    virtual_link = meeting.get(
+        "virtual_meeting_link"
+    )
+    venue_type = str(
+        meeting.get("venue_type") or ""
+    )
     return {
-        "meeting_guide_id": f"na-{server_id}-{meeting.get('id_bigint')}",
+        "meeting_guide_id": (
+            f"na-{server_id}-{meeting_id}"
+        ),
         "name": meeting.get("meeting_name"),
-        "address": meeting.get("location_street"),
-        "city": meeting.get("location_municipality"),
-        "state": meeting.get("location_province"),
-        "postal_code": meeting.get("location_postal_code_1"),
-        "country": meeting.get("location_nation"),
-        "latitude": _num(meeting.get("latitude")),
-        "longitude": _num(meeting.get("longitude")),
+        "address": meeting.get(
+            "location_street"
+        ),
+        "city": meeting.get(
+            "location_municipality"
+        ),
+        "state": meeting.get(
+            "location_province"
+        ),
+        "postal_code": meeting.get(
+            "location_postal_code_1"
+        ),
+        "country": meeting.get(
+            "location_nation"
+        ),
+        "latitude": _num(
+            meeting.get("latitude")
+        ),
+        "longitude": _num(
+            meeting.get("longitude")
+        ),
         "meeting_type": "NA",
-        "meeting_day": WEEKDAYS[day_index] if day_index is not None else None,
+        "meeting_day": (
+            WEEKDAYS[day_index]
+            if day_index is not None
+            else None
+        ),
         "meeting_time": start,
-        "end_time": _end_time(start, meeting.get("duration_time")),
+        "end_time": _end_time(
+            start,
+            meeting.get("duration_time"),
+        ),
         "types": meeting.get("formats"),
-        "is_online": bool(virtual_link) or meeting.get("venue_type") in ("2", "3"),
-        "online_url": virtual_link or None,
-        "last_updated": datetime.now(timezone.utc).isoformat(),
+        "is_online": (
+            bool(virtual_link)
+            or venue_type in ("2", "3")
+        ),
+        "online_url": (
+            virtual_link or None
+        ),
+        "last_updated": (
+            datetime.now(timezone.utc).isoformat()
+        ),
     }
-
-
 # ---------------------------------------------------------------------------
-# Supabase upsert / cleanup
+# Fetch AA Meeting Guide feed
 # ---------------------------------------------------------------------------
-
-
+def fetch_aa_feed(feed_url):
+    """
+    Fetch one AA Meeting Guide-compatible JSON feed.
+    """
+    data = _get_json(feed_url)
+    if not isinstance(data, list):
+        raise RuntimeError(
+            "AA feed did not return a JSON array"
+        )
+    return data
+# ---------------------------------------------------------------------------
+# Transform AA meeting
+# ---------------------------------------------------------------------------
+def aa_to_rows(meeting, feed_id):
+    """
+    Convert one AA Meeting Guide meeting to Supabase rows.
+    Meeting Guide data can represent a meeting as occurring on one or
+    more days. Multiple-day records are expanded into separate rows.
+    Handles both Meeting Guide feeds and TSML feeds (such as the
+    default Oklahoma City Intergroup feed), including their
+    attendance_option and inactive flags.
+    """
+    # TSML feeds mark discontinued meetings as inactive.
+    if meeting.get("attendance_option") == "inactive":
+        return []
+    name = meeting.get("name")
+    slug = meeting.get("slug")
+    if not name or slug in (None, ""):
+        return []
+    slug = str(slug)
+    latitude, longitude = _coordinates(meeting)
+    types = meeting.get("types") or []
+    if isinstance(types, list):
+        types_value = ",".join(
+            str(item)
+            for item in types
+        )
+    else:
+        types_value = str(types)
+    conference_url = (
+        meeting.get("conference_url")
+        or meeting.get("virtual_meeting_link")
+    )
+    # TSML records flag online meetings through attendance_option
+    # ('online' or 'hybrid'); Meeting Guide records only carry the
+    # conference link.
+    attendance_option = str(
+        meeting.get("attendance_option") or ""
+    )
+    is_online = bool(
+        conference_url
+        or attendance_option in (
+            "online",
+            "hybrid",
+        )
+    )
+    (
+        address,
+        city,
+        state,
+        postal_code,
+        country,
+    ) = _address_parts(meeting)
+    days = _meeting_days(
+        meeting.get("day")
+    )
+    # Preserve meetings even when day information is unavailable.
+    if not days:
+        days = [None]
+    rows = []
+    for day in days:
+        if day is None:
+            day_suffix = "unknown"
+            meeting_day = None
+        else:
+            day_suffix = str(day)
+            meeting_day = WEEKDAYS[day]
+        meeting_guide_id = (
+            f"aa-{feed_id}-{slug}-{day_suffix}"
+        )
+        rows.append({
+            "meeting_guide_id": meeting_guide_id,
+            "name": name,
+            "address": address,
+            "city": city,
+            "state": state,
+            "postal_code": (
+                postal_code
+            ),
+            "country": country,
+            "latitude": latitude,
+            "longitude": longitude,
+            "meeting_type": "AA",
+            "meeting_day": meeting_day,
+            "meeting_time": _hhmm(
+                meeting.get("time")
+            ),
+            "end_time": _hhmm(
+                meeting.get("end_time")
+            ),
+            "types": types_value,
+            "is_online": (
+                is_online
+            ),
+            "online_url": (
+                conference_url or None
+            ),
+            "last_updated": (
+                datetime.now(timezone.utc).isoformat()
+            ),
+        })
+    return rows
+# ---------------------------------------------------------------------------
+# Supabase
+# ---------------------------------------------------------------------------
 def supabase_headers():
+    """
+    Headers required for Supabase REST requests.
+    """
     return {
         "apikey": SUPABASE_SERVICE_ROLE_KEY,
-        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+        "Authorization": (
+            f"Bearer {SUPABASE_SERVICE_ROLE_KEY}"
+        ),
         "Content-Type": "application/json",
     }
-
-
 def upsert_rows(rows):
-    """Upsert rows in batches, keyed on meeting_guide_id."""
+    """
+    Upsert meeting rows in batches, keyed on meeting_guide_id.
+    """
     inserted = 0
-    for start in range(0, len(rows), BATCH_SIZE):
-        batch = rows[start:start + BATCH_SIZE]
+    for start in range(
+        0,
+        len(rows),
+        BATCH_SIZE,
+    ):
+        batch = rows[
+            start:start + BATCH_SIZE
+        ]
         resp = requests.post(
-            f"{SUPABASE_URL}/rest/v1/meetings"
-            "?on_conflict=meeting_guide_id",
-            headers={**supabase_headers(), "Prefer": "resolution=merge-duplicates"},
+            (
+                f"{SUPABASE_URL}"
+                "/rest/v1/meetings"
+                "?on_conflict=meeting_guide_id"
+            ),
+            headers={
+                **supabase_headers(),
+                "Prefer": (
+                    "resolution=merge-duplicates"
+                ),
+            },
             json=batch,
             timeout=120,
         )
         if resp.status_code not in (200, 201):
-            print(f"    Upsert failed ({resp.status_code}): {resp.text[:300]}")
+            print(
+                "    Upsert failed "
+                f"({resp.status_code}): "
+                f"{resp.text[:300]}"
+            )
         else:
             inserted += len(batch)
     return inserted
-
-
 def delete_stale_rows():
+    """
+    Remove meetings that have not been refreshed within the stale
+    threshold.
+    This function should only be called when all configured sources
+    completed successfully.
+    """
     cutoff = (
-        datetime.now(timezone.utc) - timedelta(days=STALE_AFTER_DAYS)
+        datetime.now(timezone.utc)
+        - timedelta(days=STALE_AFTER_DAYS)
     ).isoformat()
     resp = requests.delete(
-        f"{SUPABASE_URL}/rest/v1/meetings?filter=last_updated=lt.{cutoff}",
-        headers={**supabase_headers(), "Prefer": "return=count"},
+        (
+            f"{SUPABASE_URL}"
+            "/rest/v1/meetings"
+            f"?last_updated=lt.{cutoff}"
+        ),
+        headers={
+            **supabase_headers(),
+            "Prefer": "return=representation",
+        },
         timeout=120,
     )
-    return resp.headers.get("content-range", "0").split("/")[-1] if resp.ok else "0"
-
-
+    if not resp.ok:
+        print(
+            "  Stale-row cleanup failed "
+            f"({resp.status_code}): "
+            f"{resp.text[:300]}"
+        )
+        return 0
+    try:
+        result = resp.json()
+        if isinstance(result, list):
+            return len(result)
+    except ValueError:
+        pass
+    return 0
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
-
-
 def main():
-    print("Fetching US BMLT root server list...")
-    servers = fetch_us_servers()
-    print(f"  {len(servers)} US servers found.\n")
-
     all_rows = []
-    failed_servers = []
+    failed_sources = []
+    na_count = 0
+    aa_count = 0
+    # -----------------------------------------------------------------------
+    # NA
+    # -----------------------------------------------------------------------
+    print("=" * 65)
+    print("HopeLine Nationwide Meeting Sync")
+    print("=" * 65)
+    print("\nFetching US BMLT root server list...")
+    try:
+        servers = fetch_us_servers()
+    except Exception as exc:
+        servers = []
+        failed_sources.append(
+            "BMLT server list"
+        )
+        print(
+            f"  BMLT server list FAILED ({exc})"
+        )
+    print(
+        f"  {len(servers)} US servers found."
+    )
+    if servers:
+        print("\nFetching NA meetings...\n")
     for server in servers:
         name = server.get("name", "?")
-        server_id = str(server.get("id", ""))
+        server_id = str(
+            server.get("id", "")
+        )
         url = server.get("url", "")
         try:
-            meetings, fmt = fetch_meetings(url)
-            rows = [
-                to_row(m, server_id, fmt)
-                for m in meetings
-                if m.get("name") or m.get("meeting_name")
-            ]
-            # drop rows without a usable id
-            rows = [r for r in rows if r["meeting_guide_id"]]
+            meetings, fmt = fetch_na_meetings(
+                url
+            )
+            rows = []
+            for meeting in meetings:
+                if not isinstance(meeting, dict):
+                    continue
+                if not (
+                    meeting.get("name")
+                    or meeting.get("meeting_name")
+                ):
+                    continue
+                row = na_to_row(
+                    meeting,
+                    server_id,
+                    fmt,
+                )
+                if (
+                    row
+                    and row.get("meeting_guide_id")
+                ):
+                    rows.append(row)
             all_rows.extend(rows)
-            print(f"  {name:<45} {len(rows):>5} meetings  ({fmt})")
+            na_count += len(rows)
+            print(
+                f"  {name:<45} "
+                f"{len(rows):>5} meetings "
+                f"({fmt})"
+            )
         except Exception as exc:
-            failed_servers.append(name)
-            print(f"  {name:<45} FAILED ({exc})")
-        time.sleep(1)  # be polite to each server
-
-    print(f"\nTotal meetings to sync: {len(all_rows)}")
-
-    print("Upserting into Supabase...")
-    count = upsert_rows(all_rows)
-    print(f"  {count} rows upserted.")
-
-    print("Removing stale rows (not seen in 45 days)...")
-    removed = delete_stale_rows()
-    print(f"  {removed} stale rows removed.")
-
-    if failed_servers:
-        print(f"\n{len(failed_servers)} server(s) failed and were skipped:")
-        for name in failed_servers:
-            print(f"  - {name}")
-        print("Re-run the script later to pick them up — "
-              "upserts make re-runs safe.")
-
+            failed_sources.append(
+                f"NA: {name}"
+            )
+            print(
+                f"  {name:<45} "
+                f"FAILED ({exc})"
+            )
+        time.sleep(1)
+    # -----------------------------------------------------------------------
+    # AA
+    # -----------------------------------------------------------------------
+    print("\nFetching AA Meeting Guide feeds...\n")
+    if not AA_FEED_URLS:
+        print(
+            "  No AA feeds configured."
+        )
+        print(
+            "  Set AA_FEED_URLS to a comma-separated "
+            "list of Meeting Guide feed URLs."
+        )
+    for index, feed_url in enumerate(
+        AA_FEED_URLS,
+        start=1,
+    ):
+        feed_id = _safe_source_id(
+            feed_url
+        )
+        if not feed_id:
+            feed_id = f"feed-{index}"
+        try:
+            meetings = fetch_aa_feed(
+                feed_url
+            )
+            rows = []
+            for meeting in meetings:
+                if not isinstance(meeting, dict):
+                    continue
+                meeting_rows = aa_to_rows(
+                    meeting,
+                    feed_id,
+                )
+                rows.extend(
+                    meeting_rows
+                )
+            all_rows.extend(rows)
+            aa_count += len(rows)
+            print(
+                f"  AA feed {index:<3} "
+                f"{len(rows):>5} meetings"
+            )
+            print(
+                f"      {feed_url}"
+            )
+        except Exception as exc:
+            failed_sources.append(
+                f"AA: {feed_url}"
+            )
+            print(
+                f"  AA feed {index:<3} "
+                f"FAILED ({exc})"
+            )
+        time.sleep(1)
+    # -----------------------------------------------------------------------
+    # Summary
+    # -----------------------------------------------------------------------
+    print("\n" + "-" * 65)
+    print("Fetch summary")
+    print("-" * 65)
+    print(
+        f"  NA meetings: {na_count}"
+    )
+    print(
+        f"  AA meetings: {aa_count}"
+    )
+    print(
+        f"  Total rows:  {len(all_rows)}"
+    )
+    # -----------------------------------------------------------------------
+    # Supabase upsert
+    # -----------------------------------------------------------------------
+    if all_rows:
+        print(
+            "\nUpserting meetings into Supabase..."
+        )
+        count = upsert_rows(
+            all_rows
+        )
+        print(
+            f"  {count} rows upserted."
+        )
+    else:
+        print(
+            "\nNo meetings were successfully fetched."
+        )
+        print(
+            "Skipping Supabase upsert."
+        )
+    # -----------------------------------------------------------------------
+    # Stale cleanup
+    # -----------------------------------------------------------------------
+    if failed_sources:
+        print(
+            "\nSkipping stale-row cleanup because "
+            "one or more configured sources failed."
+        )
+    elif all_rows:
+        print(
+            "\nRemoving stale rows "
+            f"(not seen in {STALE_AFTER_DAYS} days)..."
+        )
+        removed = delete_stale_rows()
+        print(
+            f"  {removed} stale rows removed."
+        )
+    # -----------------------------------------------------------------------
+    # Failures
+    # -----------------------------------------------------------------------
+    if failed_sources:
+        print(
+            f"\n{len(failed_sources)} "
+            "source(s) failed and were skipped:"
+        )
+        for source in failed_sources:
+            print(
+                f"  - {source}"
+            )
+        print(
+            "\nRe-run the script later to retry them."
+        )
+        print(
+            "Upserts make re-runs safe."
+        )
     print("\nDone.")
-
-
 if __name__ == "__main__":
     main()

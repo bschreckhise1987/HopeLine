@@ -91,6 +91,29 @@ final class AuthManager: ObservableObject {
         }
     }
 
+    // MARK: - Update Password
+
+    // Changes the signed-in user's password. On failure, saves the
+    // error message for the UI and rethrows so the caller knows it
+    // failed.
+    func updatePassword(
+        _ newPassword: String
+    ) async throws {
+
+        errorMessage = nil
+
+        do {
+            try await supabase.auth.update(
+                user: UserAttributes(
+                    password: newPassword
+                )
+            )
+        } catch {
+            errorMessage = error.localizedDescription
+            throw error
+        }
+    }
+
     // MARK: - Sign Out
 
     // Signs the user out. Unlike sign in/up, errors are only shown, not
