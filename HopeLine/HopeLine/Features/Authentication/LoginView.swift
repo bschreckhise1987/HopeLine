@@ -38,6 +38,13 @@ struct LoginView: View {
                     }
                 }
 
+                if let linkError = auth.authLinkError {
+                    Section {
+                        Text(linkError)
+                            .foregroundStyle(.red)
+                    }
+                }
+
                 Section {
                     Button {
                         login()

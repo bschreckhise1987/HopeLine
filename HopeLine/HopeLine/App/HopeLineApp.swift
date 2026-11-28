@@ -82,12 +82,25 @@ struct HopeLineApp: App {
                     // Auth links that leave the app (like the
                     // password reset email) come back through
                     // here; the Supabase client turns the link
-                    // into a signed-in session.
-                    SupabaseManager
-                        .shared
-                        .client
-                        .auth
-                        .handle(url)
+                    // into a signed-in session. Unlike the
+                    // silent handle(url), failures are shown
+                    // on the login screen.
+                    Task {
+
+                        do {
+                            try await SupabaseManager
+                                .shared
+                                .client
+                                .auth
+                                .session(from: url)
+                        } catch {
+                            authManager.authLinkError =
+                                "Couldn't open the sign-in link: "
+                                + String(
+                                    describing: error
+                                )
+                        }
+                    }
                 }
                 .sheet(
                     isPresented:

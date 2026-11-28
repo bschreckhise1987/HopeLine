@@ -29,6 +29,11 @@ final class AuthManager: ObservableObject {
     // The app answers by showing the new password screen.
     @Published var isResettingPassword = false
 
+    // The error when an auth deep link (like the password
+    // reset email) fails to sign the user in, shown by the
+    // login screen so the failure isn't silent.
+    @Published var authLinkError: String?
+
     // The shared Supabase client that handles all auth requests.
     private let supabase = SupabaseManager.shared.client
 
