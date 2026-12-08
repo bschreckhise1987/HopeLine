@@ -115,11 +115,16 @@ struct HomeView: View {
 
                         // MARK: Progress
 
-                        HomeFeatureCard(
-                            title: "Progress",
-                            subtitle: "See your journey",
-                            icon: "chart.line.uptrend.xyaxis"
-                        )
+                        NavigationLink {
+                            ProgressDashboardView()
+                        } label: {
+                            HomeFeatureCard(
+                                title: "Progress",
+                                subtitle: "See your journey",
+                                icon: "chart.line.uptrend.xyaxis"
+                            )
+                        }
+                        .buttonStyle(.plain)
 
                         // MARK: Coping Tools
 
