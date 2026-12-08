@@ -120,6 +120,19 @@ struct HomeView: View {
                             subtitle: "See your journey",
                             icon: "chart.line.uptrend.xyaxis"
                         )
+
+                        // MARK: Coping Tools
+
+                        NavigationLink {
+                            CopingToolsView()
+                        } label: {
+                            HomeFeatureCard(
+                                title: "Coping Tools",
+                                subtitle: "Support for right now",
+                                icon: "leaf.fill"
+                            )
+                        }
+                        .buttonStyle(.plain)
                     }
 
                     // MARK: - Daily Scripture
