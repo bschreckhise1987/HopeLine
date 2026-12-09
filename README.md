@@ -9,6 +9,19 @@ HopeLine is a faith-centered recovery and support application designed to provid
 This README provides the information needed to install, access, and test the application.
 
 
+CURRENT FEATURES
+--------------------------------------------------
+- Daily mood check-in with categories, moods, and optional notes
+- Coping tools hub with a searchable list of exercises and resources
+- Progress screen with check-in charts, recent history, and a badge collection
+- Journal for writing and reflecting on the recovery journey
+- Prayer wall for sharing and supporting community prayer requests
+- Daily Scripture, encouragement themes, and saved verses
+- Recovery meeting finder with nearby search, meeting favorites, and AA/NA coverage
+- Crisis support screen with hotlines and trusted-person contacts
+- Account management with profile settings and password reset
+
+
 INSTALLATION INSTRUCTIONS
 --------------------------------------------------
 1. Open the HopeLine project in Xcode.
@@ -49,6 +62,14 @@ SPECIAL REQUIREMENTS
 - An internet connection may be required for features that retrieve or save online data.
 - Use the provided test account to access authenticated features.
 - No account creation is necessary when using the provided test credentials.
+
+
+KNOWN BUGS AND LIMITATIONS
+--------------------------------------------------
+- Password reset emails are limited by the email service (up to two per hour). If a reset email does not arrive, wait a short time before requesting another.
+- On the Coping Tools screen, the Gentle Breathing icon may not display.
+- The grounding, gentle breathing, and supportive prompts rows are marked "Coming Soon" until those exercises are built.
+- Meeting favorites are shown within the currently selected search radius.
 
 
 TROUBLESHOOTING
