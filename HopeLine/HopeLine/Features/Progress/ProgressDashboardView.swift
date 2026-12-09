@@ -5,6 +5,7 @@
 //  Created by StalkyTwig1987 on 12/8/26.
 //
 
+import Charts
 import SwiftUI
 
 // The Progress screen (CSBS-48): the user's badge collection plus a
@@ -21,9 +22,17 @@ struct ProgressDashboardView: View {
     // can offer a retry.
     @State private var loadFailed = false
 
+    // The user's check-in history for the patterns charts.
+    // An empty list shows the section's empty state.
+    @State private var history: [CheckInHistoryEntry] = []
+
     // MARK: - Services
 
     private let badgeService = BadgeService.shared
+
+    // MoodService is a plain service class, created directly
+    // the same way the check-in and My Data screens do.
+    private let moodService = MoodService()
 
     // MARK: - Body
 
@@ -36,6 +45,10 @@ struct ProgressDashboardView: View {
                 // MARK: Summary
 
                 summarySection(collection)
+
+                // MARK: Check-In Patterns
+
+                checkInPatternsSection
 
                 // MARK: Badges
 
@@ -63,6 +76,7 @@ struct ProgressDashboardView: View {
         .navigationTitle("Your Progress")
         .task {
             await loadCollection()
+            await loadHistory()
         }
     }
 
@@ -134,6 +148,230 @@ struct ProgressDashboardView: View {
         }
     }
 
+    // MARK: - Check-In Patterns
+
+    // Charts of the user's check-in history (CSBS-17): check-ins
+    // per day, counts by category, and most-named moods, followed
+    // by the recent check-in list.
+    private var checkInPatternsSection: some View {
+        Section {
+
+            if history.isEmpty {
+
+                VStack(spacing: 8) {
+
+                    Image(
+                        systemName: "chart.bar.xaxis"
+                    )
+                    .font(.title)
+                    .foregroundStyle(.secondary)
+
+                    Text(
+                        "Your patterns will appear after your first check-in."
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+            } else {
+
+                // MARK: Day Chart
+
+                VStack(
+                    alignment: .leading,
+                    spacing: 8
+                ) {
+
+                    Text("Check-Ins — Last 14 Days")
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+
+                    Chart(dayCounts) { dayCount in
+
+                        BarMark(
+                            x: .value(
+                                "Day",
+                                dayCount.date,
+                                unit: .day
+                            ),
+                            y: .value(
+                                "Check-Ins",
+                                dayCount.count
+                            )
+                        )
+                    }
+                    .frame(height: 140)
+                }
+                .padding(.vertical, 4)
+
+                // MARK: Category Chart
+
+                VStack(
+                    alignment: .leading,
+                    spacing: 8
+                ) {
+
+                    Text("Check-Ins by Category")
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+
+                    Chart(categoryCounts) { categoryCount in
+
+                        BarMark(
+                            x: .value(
+                                "Check-Ins",
+                                categoryCount.count
+                            ),
+                            y: .value(
+                                "Category",
+                                categoryCount.category
+                            )
+                        )
+                    }
+                    .frame(
+                        height: CGFloat(
+                            categoryCounts.count
+                        ) * 28 + 24
+                    )
+                }
+                .padding(.vertical, 4)
+
+                // MARK: Mood Chart
+
+                if !topMoodCounts.isEmpty {
+
+                    VStack(
+                        alignment: .leading,
+                        spacing: 8
+                    ) {
+
+                        Text("Most-Named Moods")
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+
+                        Chart(topMoodCounts) { moodCount in
+
+                            BarMark(
+                                x: .value(
+                                    "Count",
+                                    moodCount.count
+                                ),
+                                y: .value(
+                                    "Mood",
+                                    moodCount.mood
+                                )
+                            )
+                        }
+                        .frame(
+                            height: CGFloat(
+                                topMoodCounts.count
+                            ) * 28 + 24
+                        )
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                // MARK: Recent Check-Ins
+
+                ForEach(recentEntries) { entry in
+                    RecentCheckInRow(entry: entry)
+                }
+            }
+        } header: {
+            Text("Check-In Patterns")
+        }
+    }
+
+    // MARK: - Chart Data
+
+    // Check-in counts for each of the last 14 days, oldest first.
+    private var dayCounts: [DayCheckInCount] {
+
+        let calendar = Calendar.current
+
+        let countsByDay = Dictionary(
+            grouping: history.compactMap(\.createdAt)
+        ) { calendar.startOfDay(for: $0) }
+        .mapValues(\.count)
+
+        let today = calendar.startOfDay(for: Date())
+
+        return (0..<14).compactMap { offset in
+
+            calendar.date(
+                byAdding: .day,
+                value: offset - 13,
+                to: today
+            )
+        }
+        .map { day in
+
+            DayCheckInCount(
+                date: day,
+                count: countsByDay[day] ?? 0
+            )
+        }
+    }
+
+    // Total check-ins per category, largest first.
+    private var categoryCounts: [CategoryCount] {
+
+        Dictionary(
+            grouping: history,
+            by: \.category
+        )
+        .map { category, entries in
+
+            CategoryCount(
+                category: category,
+                count: entries.count
+            )
+        }
+        .sorted { $0.count > $1.count }
+    }
+
+    // Total times each mood was named, largest first.
+    private var moodCounts: [MoodCount] {
+
+        let allMoodNames = history.flatMap { entry in
+            entry.moodSelections.map(\.moodName)
+        }
+
+        return Dictionary(
+            grouping: allMoodNames,
+            by: { $0 }
+        )
+        .map { moodName, moodNames in
+
+            MoodCount(
+                mood: moodName,
+                count: moodNames.count
+            )
+        }
+        .sorted { $0.count > $1.count }
+    }
+
+    // The five most-named moods for the mood chart.
+    private var topMoodCounts: [MoodCount] {
+
+        Array(moodCounts.prefix(5))
+    }
+
+    // The ten most recent check-ins, newest first.
+    private var recentEntries: [CheckInHistoryEntry] {
+
+        Array(
+            history
+                .sorted { lhs, rhs in
+
+                    (lhs.createdAt ?? .distantPast)
+                        > (rhs.createdAt ?? .distantPast)
+                }
+                .prefix(10)
+        )
+    }
+
     // MARK: - Error Section
 
     // Shown when the badge collection could not be loaded.
@@ -174,6 +412,19 @@ struct ProgressDashboardView: View {
                 .fetchBadgeCollection()
         } catch {
             loadFailed = true
+        }
+    }
+
+    // MARK: - Load History
+
+    // Loads the check-in history for the patterns charts. A
+    // failure leaves the section in its empty state rather
+    // than blocking the rest of the screen.
+    private func loadHistory() async {
+
+        if let entries = try? await moodService
+            .fetchCheckInHistory() {
+            history = entries
         }
     }
 }
@@ -269,5 +520,121 @@ private struct BadgeCell: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
         .opacity(userBadge.isEarned ? 1 : 0.7)
+    }
+}
+
+// MARK: - Day Check-In Count
+
+// One day's check-in total for the day chart.
+private struct DayCheckInCount: Identifiable {
+
+    let date: Date
+    let count: Int
+
+    var id: Date {
+        date
+    }
+}
+
+// MARK: - Category Count
+
+// One category's check-in total for the category chart.
+private struct CategoryCount: Identifiable {
+
+    let category: String
+    let count: Int
+
+    var id: String {
+        category
+    }
+}
+
+// MARK: - Mood Count
+
+// One mood's named total for the mood chart.
+private struct MoodCount: Identifiable {
+
+    let mood: String
+    let count: Int
+
+    var id: String {
+        mood
+    }
+}
+
+// MARK: - Recent Check-In Row
+
+// One recent check-in in the history list: date, category,
+// the moods named, and an optional note.
+private struct RecentCheckInRow: View {
+
+    let entry: CheckInHistoryEntry
+
+    var body: some View {
+
+        VStack(
+            alignment: .leading,
+            spacing: 6
+        ) {
+
+            HStack {
+
+                Text(dateText)
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+
+                Spacer()
+
+                Text(entry.category)
+                    .font(.caption)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(
+                        Color.blue.opacity(0.12)
+                    )
+                    .foregroundStyle(.blue)
+                    .clipShape(
+                        Capsule()
+                    )
+            }
+
+            if !moodNamesText.isEmpty {
+
+                Text(moodNamesText)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            if let notes = entry.notes {
+
+                Text(notes)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    // The check-in's date and time, or an empty string when
+    // the timestamp is missing.
+    private var dateText: String {
+
+        guard let createdAt = entry.createdAt else {
+            return ""
+        }
+
+        return createdAt.formatted(
+            date: .abbreviated,
+            time: .shortened
+        )
+    }
+
+    // The mood names joined into one readable line.
+    private var moodNamesText: String {
+
+        entry.moodSelections
+            .map(\.moodName)
+            .joined(separator: ", ")
     }
 }

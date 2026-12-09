@@ -123,6 +123,34 @@ final class MoodService {
         return response.count ?? 0
     }
 
+    // MARK: - Fetch Check-In History
+
+    // Loads the signed-in user's full check-in history with the
+    // moods selected for each check-in, oldest first. Feeds the
+    // Progress screen's charts and history list (CSBS-17).
+    func fetchCheckInHistory() async throws -> [CheckInHistoryEntry] {
+
+        let userId = try await supabase.auth.user().id
+
+        let entries: [CheckInHistoryEntry] = try await supabase
+            .from("mood_checkins")
+            .select(
+                "id,category,notes,created_at,mood_selections(mood_name)"
+            )
+            .eq(
+                "user_id",
+                value: userId
+            )
+            .order(
+                "created_at",
+                ascending: true
+            )
+            .execute()
+            .value
+
+        return entries
+    }
+
     // MARK: - Helpers
 
     // Trims whitespace from optional notes and returns nil if nothing
