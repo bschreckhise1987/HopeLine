@@ -15,6 +15,22 @@ struct CrisisView: View {
     // Opens phone and message links.
     @Environment(\.openURL) private var openURL
 
+    // The user's trusted-person contacts (CSBS-62).
+    @State private var contacts: [SupportContact] = []
+
+    // Presents the new-contact sheet.
+    @State private var showAddContactSheet = false
+
+    // The contact awaiting delete confirmation.
+    @State private var contactPendingDelete: SupportContact?
+
+    // An error message shown in the contacts section when
+    // loading, adding, or removing a contact fails.
+    @State private var contactErrorMessage: String?
+
+    // Loads and updates the user's trusted contacts.
+    private let supportContactService = SupportContactService.shared
+
     // MARK: - Body
 
     var body: some View {
@@ -90,6 +106,142 @@ struct CrisisView: View {
                 .clipShape(
                     RoundedRectangle(cornerRadius: 16)
                 )
+
+                // MARK: Reach Someone You Trust
+
+                VStack(alignment: .leading, spacing: 12) {
+
+                    Label(
+                        "Reach Someone You Trust",
+                        systemImage:
+                            "person.crop.circle.fill.badge.checkmark"
+                    )
+                    .font(.headline)
+
+                    Text(
+                        "Sometimes the right person is someone who already knows you. The message is already written — one tap to send it."
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                    // The pre-written message, shown as a quote.
+                    Text(
+                        "I'm having a hard time. Can you stay with me or call me?"
+                    )
+                    .font(.body)
+                    .padding(12)
+                    .frame(
+                        maxWidth: .infinity,
+                        alignment: .leading
+                    )
+                    .background(
+                        Color.blue.opacity(0.08)
+                    )
+                    .clipShape(
+                        RoundedRectangle(cornerRadius: 10)
+                    )
+
+                    if contacts.isEmpty {
+
+                        Text(
+                            "You haven't added a trusted person yet."
+                        )
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    } else {
+
+                        ForEach(contacts) { contact in
+
+                            TrustedContactRow(
+                                contact: contact,
+                                onRequestDelete: {
+
+                                    contactPendingDelete = contact
+                                }
+                            )
+                        }
+                    }
+
+                    if let contactErrorMessage = contactErrorMessage {
+
+                        Text(contactErrorMessage)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+
+                    Button {
+                        showAddContactSheet = true
+                    } label: {
+
+                        Label(
+                            "Add a Trusted Contact",
+                            systemImage:
+                                "plus.circle.fill"
+                        )
+                        .frame(
+                            maxWidth: .infinity
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .padding()
+                .frame(
+                    maxWidth: .infinity,
+                    alignment: .leading
+                )
+                .background(
+                    Color(.secondarySystemBackground)
+                )
+                .clipShape(
+                    RoundedRectangle(cornerRadius: 16)
+                )
+                .sheet(isPresented: $showAddContactSheet) {
+
+                    AddSupportContactSheet { name, phone in
+
+                        Task {
+                            await addContact(
+                                name: name,
+                                phone: phone
+                            )
+                        }
+                    }
+                }
+                .confirmationDialog(
+                    "Remove \(contactPendingDelete?.name ?? "this contact")?",
+                    isPresented: Binding(
+                        get: {
+                            contactPendingDelete != nil
+                        },
+                        set: { stillShowing in
+
+                            if !stillShowing {
+                                contactPendingDelete = nil
+                            }
+                        }
+                    ),
+                    titleVisibility: .visible
+                ) {
+
+                    Button(
+                        "Remove Contact",
+                        role: .destructive
+                    ) {
+
+                        if let contact = contactPendingDelete {
+                            Task {
+                                await deleteContact(contact)
+                            }
+                        }
+
+                        contactPendingDelete = nil
+                    }
+
+                    Button(
+                        "Keep Contact",
+                        role: .cancel
+                    ) {}
+                }
 
                 // MARK: Find a Meeting
 
@@ -234,6 +386,63 @@ struct CrisisView: View {
         .navigationBarTitleDisplayMode(
             .inline
         )
+        .task {
+            await loadContacts()
+        }
+    }
+
+    // MARK: - Load Contacts
+
+    // Loads the user's trusted contacts. A failure shows an
+    // error message in the section instead of an empty list.
+    private func loadContacts() async {
+
+        do {
+            contacts = try await supportContactService
+                .fetchContacts()
+        } catch {
+            contactErrorMessage = "We couldn't load your contacts."
+        }
+    }
+
+    // MARK: - Add Contact
+
+    // Saves a new trusted contact and refreshes the list.
+    private func addContact(
+        name: String,
+        phone: String
+    ) async {
+
+        do {
+            try await supportContactService
+                .addContact(
+                    name: name,
+                    phone: phone
+                )
+
+            contactErrorMessage = nil
+            await loadContacts()
+        } catch {
+            contactErrorMessage = "We couldn't save that contact. Please try again."
+        }
+    }
+
+    // MARK: - Delete Contact
+
+    // Removes a trusted contact and refreshes the list.
+    private func deleteContact(
+        _ contact: SupportContact
+    ) async {
+
+        do {
+            try await supportContactService
+                .deleteContact(id: contact.id)
+
+            contactErrorMessage = nil
+            await loadContacts()
+        } catch {
+            contactErrorMessage = "We couldn't remove that contact. Please try again."
+        }
     }
 
     // MARK: - Hotline Row
@@ -308,6 +517,232 @@ struct CrisisView: View {
 
             Text(text)
                 .font(.subheadline)
+        }
+    }
+}
+
+// MARK: - Trusted Contact Row
+
+// One trusted contact in the urgent support list, with call,
+// message, and remove actions. Message opens the Messages app
+// with the pre-written text; Call opens the dialer.
+private struct TrustedContactRow: View {
+
+    // Opens phone and message links.
+    @Environment(\.openURL) private var openURL
+
+    let contact: SupportContact
+
+    // Requests delete confirmation for this contact.
+    let onRequestDelete: () -> Void
+
+    // The pre-written message shared by every contact.
+    private static let messageTemplate =
+        "I'm having a hard time. Can you stay with me or call me?"
+
+    var body: some View {
+
+        HStack(spacing: 12) {
+
+            Image(
+                systemName: "person.crop.circle.fill"
+            )
+            .font(.title2)
+            .foregroundStyle(.blue)
+
+            VStack(
+                alignment: .leading,
+                spacing: 2
+            ) {
+
+                Text(contact.name)
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+
+                Text(contact.phone)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            Button {
+                openMessage()
+            } label: {
+                Image(
+                    systemName: "message.fill"
+                )
+            }
+            .buttonStyle(.bordered)
+
+            Button {
+                openCall()
+            } label: {
+                Image(
+                    systemName: "phone.fill"
+                )
+            }
+            .buttonStyle(.borderedProminent)
+
+            Button {
+                onRequestDelete()
+            } label: {
+                Image(
+                    systemName: "trash"
+                )
+                .foregroundStyle(.red)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.vertical, 4)
+    }
+
+    // MARK: - Actions
+
+    // Opens the Messages app with the pre-written
+    // message to this contact.
+    private func openMessage() {
+
+        if let url = messageURL {
+            openURL(url)
+        }
+    }
+
+    // Opens the dialer to this contact.
+    private func openCall() {
+
+        if let url = callURL {
+            openURL(url)
+        }
+    }
+
+    // MARK: - Links
+
+    // The sms link with the template pre-filled, using only
+    // the digits of the stored phone number.
+    private var messageURL: URL? {
+
+        let digits = contact.phone.filter {
+            $0.isNumber || $0 == "+"
+        }
+
+        guard !digits.isEmpty else {
+            return nil
+        }
+
+        let encodedBody = Self.messageTemplate
+            .addingPercentEncoding(
+                withAllowedCharacters: .urlQueryAllowed
+            )
+
+        guard let encodedBody else {
+            return nil
+        }
+
+        return URL(
+            string: "sms:\(digits)&body=\(encodedBody)"
+        )
+    }
+
+    // The tel link using only the digits of the
+    // stored phone number.
+    private var callURL: URL? {
+
+        let digits = contact.phone.filter {
+            $0.isNumber || $0 == "+"
+        }
+
+        guard !digits.isEmpty else {
+            return nil
+        }
+
+        return URL(
+            string: "tel:\(digits)"
+        )
+    }
+}
+
+// MARK: - Add Support Contact Sheet
+
+// The form for adding a trusted contact: a name and a phone
+// number. Save is disabled until both are filled in.
+private struct AddSupportContactSheet: View {
+
+    // Dismisses the sheet after saving.
+    @Environment(\.dismiss) private var dismiss
+
+    // Called with the new contact's name and phone.
+    let onSave: (String, String) -> Void
+
+    // The name being entered.
+    @State private var name = ""
+
+    // The phone number being entered.
+    @State private var phone = ""
+
+    // True when both fields have text worth saving.
+    private var canSave: Bool {
+
+        let trimmedName = name.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+
+        let trimmedPhone = phone.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+
+        return !trimmedName.isEmpty
+            && !trimmedPhone.isEmpty
+    }
+
+    var body: some View {
+
+        NavigationStack {
+
+            Form {
+
+                Section {
+
+                    TextField(
+                        "Name",
+                        text: $name
+                    )
+
+                    TextField(
+                        "Phone Number",
+                        text: $phone
+                    )
+                    .keyboardType(.phonePad)
+                } footer: {
+                    Text(
+                        "Your contact is saved to your account and only you can see it."
+                    )
+                }
+
+                Section {
+
+                    Button("Save Contact") {
+
+                        dismiss()
+
+                        onSave(name, phone)
+                    }
+                    .disabled(!canSave)
+                }
+            }
+            .navigationTitle("New Trusted Contact")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+
+                ToolbarItem(
+                    placement: .cancellationAction
+                ) {
+
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+            }
         }
     }
 }
