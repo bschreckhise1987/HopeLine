@@ -40,8 +40,8 @@ struct CopingToolsView: View {
             title: "Gentle Breathing",
             description: "Slow down at your own pace.",
             timeEstimate: "2 min",
-            icon: "wind.fill",
-            destination: .comingSoon
+            icon: "lungs.fill",
+            destination: .breathing
         ),
         CopingTool(
             id: "journal",
@@ -152,6 +152,8 @@ struct CopingToolsView: View {
             ScriptureView()
         case .grounding:
             GroundingView()
+        case .breathing:
+            BreathingView()
         case .comingSoon:
 
             // Never shown — unavailable rows are not
@@ -193,6 +195,7 @@ private enum CopingToolDestination {
     case journal
     case scripture
     case grounding
+    case breathing
     case comingSoon
 }
 
