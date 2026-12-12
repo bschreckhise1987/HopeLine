@@ -67,8 +67,6 @@ SPECIAL REQUIREMENTS
 KNOWN BUGS AND LIMITATIONS
 --------------------------------------------------
 - Password reset emails are limited by the email service (up to two per hour). If a reset email does not arrive, wait a short time before requesting another.
-- On the Coping Tools screen, the Gentle Breathing icon may not display.
-- The grounding, gentle breathing, and supportive prompts rows are marked "Coming Soon" until those exercises are built.
 - Meeting favorites are shown within the currently selected search radius.
 
 

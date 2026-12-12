@@ -65,7 +65,7 @@ struct CopingToolsView: View {
             description: "Supportive prompts for difficult days.",
             timeEstimate: "1 min",
             icon: "sun.max.fill",
-            destination: .comingSoon
+            destination: .prompts
         )
     ]
 
@@ -154,6 +154,8 @@ struct CopingToolsView: View {
             GroundingView()
         case .breathing:
             BreathingView()
+        case .prompts:
+            SupportivePromptsView()
         case .comingSoon:
 
             // Never shown — unavailable rows are not
@@ -196,6 +198,7 @@ private enum CopingToolDestination {
     case scripture
     case grounding
     case breathing
+    case prompts
     case comingSoon
 }
 
