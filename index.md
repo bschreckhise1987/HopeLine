@@ -21,6 +21,7 @@ Welcome to the official development blog for **HopeLine**, a mobile application 
 - [November 30, 2026 - Sprint 5 Complete: Accounts, Reset Links, and 1,533 New Meetings](./blog/2026-11-30.md)
 - [December 6, 2026 - Sprint 6 Preview: Tools for the Hard Moments](./blog/2026-12-06.md)
 - [December 9, 2026 - Sprint 6 Complete: Tools for the Hard Moments](./blog/2026-12-09.md)
+- [December 12, 2026 - Sprint 7 Complete: Epic 11, Finished](./blog/2026-12-12.md)
 ---
 
 ## About the Project
