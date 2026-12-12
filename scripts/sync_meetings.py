@@ -6,17 +6,21 @@ configured Meeting Guide JSON feeds into the Supabase `meetings` table.
 NA:
     Uses the public BMLT root-server network.
 AA:
-    Uses Meeting Guide-compatible JSON feeds configured through
-    the AA_FEED_URLS environment variable.
+    Syncs every AA area website listed in the General Service
+    Office area directory. Each site is probed for a
+    machine-readable meeting feed: a 12-step-meeting-list (TSML)
+    WordPress feed or a BMLT endpoint. Most area sites are plain
+    brochure pages with no feed; those are reported and skipped.
+    Oklahoma (Area 57) keeps its long-standing explicit feed so
+    its existing meeting IDs stay stable.
+    Alternatively, set AA_FEED_URLS to a comma-separated list of
+    Meeting Guide-compatible feed URLs to sync only those feeds.
 Usage:
     export SUPABASE_URL="https://your-project.supabase.co"
     export SUPABASE_SERVICE_ROLE_KEY="your-service-role-key"
-    # Optional AA feeds, separated by commas:
+    # Optional: sync only specific AA feeds:
     export AA_FEED_URLS="https://example.org/meetings.json,https://example2.org/feed"
     python3 sync_meetings.py
-The default AA feed is the Oklahoma City Intergroup meeting list,
-served in 12-step-meeting-list (TSML) JSON format through the
-aaoklahoma.org data endpoint.
 The script can safely be re-run because meetings are upserted using
 meeting_guide_id.
 If any configured source fails, stale-row cleanup is skipped so a
@@ -84,31 +88,129 @@ US_SERVER_IDS = {
     "164",  # NA Utah
 }
 # ---------------------------------------------------------------------------
-# AA Meeting Guide configuration
+# AA area website configuration
 # ---------------------------------------------------------------------------
-# Set AA_FEED_URLS as a comma-separated environment variable to override
-# or extend the default feeds.
+# AA areas and their websites, as published in the AA General Service
+# Office area directory. For each area the script probes the website
+# for a standard machine-readable meeting feed, in this order:
 #
-# Example:
+#   1. TSML block endpoint       /wp-json/tsml/v1/meetings
+#   2. TSML admin-ajax endpoint  /wp-admin/admin-ajax.php?action=meetings
+#   3. BMLT TSML endpoint        /client_interface/tsml/?switcher=GetSearchResults
+#   4. BMLT JSON endpoint        /client_interface/json/?switcher=GetSearchResults
+#
+# Most area websites are plain brochure sites with no feed; those are
+# reported and skipped, which is expected.
+AA_AREA_SITES = [
+    ("001", "Alabama/N.W. Florida", "http://www.aaarea1.org"),
+    ("002", "Alaska", "http://www.area02alaska.org"),
+    ("003", "Arizona", "http://www.area03.org"),
+    ("004", "Arkansas", "http://www.arkansasaa.org"),
+    ("005", "Southern California", "http://www.area05aa.org"),
+    ("006", "Northern Coastal California", "http://www.cnca06.org"),
+    ("007", "Northern Interior California", "http://www.cnia.org"),
+    ("008", "San Diego/Imperial California", "http://www.area8aa.org"),
+    ("009", "Mid-Southern California", "http://www.msca09aa.org"),
+    ("010", "Colorado", "http://www.coloradoaa.org"),
+    ("011", "Connecticut", "http://www.ct-aa.org"),
+    ("012", "Delaware", "http://www.delawareaa.org"),
+    ("013", "District Of Columbia", "http://www.area13aa.org"),
+    ("014", "North Florida", "http://www.aanorthflorida.org"),
+    ("015", "So. Florida/Bahamas/US V.I./Antigua", "http://www.area15aa.org"),
+    ("016", "Georgia", "http://www.aageorgia.org"),
+    ("017", "Hawaii", "http://www.area17aa.org"),
+    ("018", "Idaho", "http://www.idahoarea18aa.org"),
+    ("019", "Chicago Illinois", "http://www.chicagoaa.org"),
+    ("020", "Northern Illinois", "http://www.aa-nia.org"),
+    ("021", "Southern Illinois", "http://area21aa.org"),
+    ("022", "Northern Indiana", "http://www.area22indiana.org"),
+    ("023", "Southern Indiana", "http://www.area23aa.org"),
+    ("024", "Iowa", "http://www.aa-iowa.org"),
+    ("025", "Kansas", "https://ks-aa.org"),
+    ("026", "Kentucky", "http://www.area26.net"),
+    ("027", "Louisiana", "http://www.aa-louisiana.org"),
+    ("028", "Maine", "http://www.maineaa.org"),
+    ("029", "Maryland", "http://www.marylandaa.org"),
+    ("030", "Eastern Massachusetts", "http://www.aaemass.org"),
+    ("031", "Western Massachusetts", "http://www.area31aa.org"),
+    ("032", "Central Michigan", "http://www.cmia32.org"),
+    ("033", "Southeastern Michigan", "http://www.aa-semi.org"),
+    ("034", "Western Michigan", "http://area34aa.org"),
+    ("035", "Northern Minnesota", "http://www.area35.org"),
+    ("036", "Southern Minnesota", "http://www.area36.org"),
+    ("037", "Mississippi", "http://www.aa-mississippi.org"),
+    ("038", "Eastern Missouri", "http://www.eamo.org"),
+    ("039", "Western Missouri", "http://www.wamo-aa.org"),
+    ("040", "Montana", "http://www.aa-montana.org"),
+    ("041", "Nebraska", "http://www.area41.org"),
+    ("042", "Nevada", "http://www.nevadaarea42.org"),
+    ("043", "New Hampshire", "http://www.nhaa.net"),
+    ("044", "Northern New Jersey", "http://www.nnjaa.org"),
+    ("045", "Southern New Jersey", "http://www.snjaa.org"),
+    ("046", "New Mexico", "http://www.nm-aa.org"),
+    ("047", "Central New York", "http://www.aacny.org"),
+    ("048", "NENY Area Association", "https://nenyaa.org"),
+    ("049", "Southeast New York", "https://aaseny.org"),
+    ("050", "Western New York", "http://www.area50wny.org"),
+    ("051", "North Carolina", "http://www.aanorthcarolina.org"),
+    ("052", "North Dakota", "http://www.aanorthdakota.org"),
+    ("053", "Central & Southeast Ohio", "http://www.area53aa.org"),
+    ("054", "Northeast Ohio", "http://www.area54.org"),
+    ("055", "Northwest Ohio", "http://www.area55aa.org"),
+    ("056", "Southwest Ohio", "http://www.aaarea56.org"),
+    ("057", "Oklahoma", "http://www.aaoklahoma.org"),
+    ("058", "Oregon", "http://www.aa-oregon.org"),
+    ("059", "Eastern Pennsylvania", "https://area59aa.org"),
+    ("060", "Western Pennsylvania", "http://www.wpaarea60.org"),
+    ("061", "Rhode Island", "https://aainri.com"),
+    ("062", "South Carolina", "http://www.area62.org"),
+    ("063", "South Dakota", "http://www.area63aa.org"),
+    ("064", "Tennessee", "http://www.area64assembly.org"),
+    ("065", "Northeast Texas", "http://www.neta65.org"),
+    ("066", "Northwest Texas", "http://www.nwta66.org"),
+    ("067", "Southeast Texas", "http://www.aa-seta.org"),
+    ("068", "Southwest Texas", "http://www.aa-swta.org"),
+    ("069", "Utah", "http://www.aaofutah.org"),
+    ("070", "Vermont", "http://www.aavt.org"),
+    ("071", "Virginia", "http://www.aavirginia.org"),
+    ("072", "Western Washington Area", "http://www.area72aa.org"),
+    ("073", "West Virginia", "http://www.aawv.org"),
+    ("074", "N. Wisc./Upper Peninsula Mi.", "http://www.area74.org"),
+    ("075", "Southern Wisconsin", "http://www.area75.org"),
+    ("076", "Wyoming", "https://www.wyomingaa.org"),
+    ("077", "Puerto Rico", "http://www.pr-area77.org"),
+    ("092", "Washington State East", "http://www.area92aa.org"),
+    ("093", "Central California", "http://www.area93.org"),
+]
+# The Oklahoma City Intergroup feed (aaoklahoma.org, Area 57) has been
+# synced since the first version of this script. It is kept as an
+# explicit override so its existing meeting_guide_id values stay
+# stable instead of being re-keyed under a new area-based ID.
+OKLAHOMA_AREA_NUMBER = "057"
+OKLAHOMA_FEED_URL = (
+    "https://aaoklahoma.org/wp-admin/"
+    "admin-ajax.php?action=meetings"
+)
+# Set AA_FEED_URLS as a comma-separated environment variable to sync
+# only a specific list of Meeting Guide feeds instead of probing the
+# area websites:
 #
 # export AA_FEED_URLS="https://example.org/feed.json,https://example2.org/feed"
 #
 # Each URL should return a Meeting Guide-compatible JSON array.
-#
-# The default feed is the Oklahoma City Intergroup meeting list served by
-# aaoklahoma.org in TSML JSON format (the same format the
-# 12-step-meeting-list WordPress plugin uses).
-DEFAULT_AA_FEED_URLS = (
-    "https://aaoklahoma.org/wp-admin/"
-    "admin-ajax.php?action=meetings"
-)
 AA_FEED_URLS = [
     url.strip()
     for url in os.environ.get(
         "AA_FEED_URLS",
-        DEFAULT_AA_FEED_URLS,
+        "",
     ).split(",")
     if url.strip()
+]
+AA_FEED_ENDPOINTS = [
+    ("/wp-json/tsml/v1/meetings", "meeting_guide"),
+    ("/wp-admin/admin-ajax.php?action=meetings", "meeting_guide"),
+    ("/client_interface/tsml/?switcher=GetSearchResults", "bmlt"),
+    ("/client_interface/json/?switcher=GetSearchResults", "bmlt"),
 ]
 # ---------------------------------------------------------------------------
 # General configuration
@@ -395,7 +497,7 @@ def fetch_na_meetings(root_url):
 # ---------------------------------------------------------------------------
 # Transform NA meeting
 # ---------------------------------------------------------------------------
-def na_to_row(meeting, server_id, fmt):
+def na_to_row(meeting, server_id, fmt, meeting_type="NA"):
     """
     Map one NA meeting to a Supabase row.
     """
@@ -426,7 +528,7 @@ def na_to_row(meeting, server_id, fmt):
             types_value = str(types)
         return {
             "meeting_guide_id": (
-                f"na-{server_id}-{meeting_id}"
+                f"{meeting_type.lower()}-{server_id}-{meeting_id}"
             ),
             "name": meeting.get("name"),
             "address": meeting.get("address"),
@@ -436,7 +538,7 @@ def na_to_row(meeting, server_id, fmt):
             "country": meeting.get("country"),
             "latitude": latitude,
             "longitude": longitude,
-            "meeting_type": "NA",
+            "meeting_type": meeting_type,
             "meeting_day": (
                 WEEKDAYS[day]
                 if day is not None
@@ -483,7 +585,7 @@ def na_to_row(meeting, server_id, fmt):
     )
     return {
         "meeting_guide_id": (
-            f"na-{server_id}-{meeting_id}"
+            f"{meeting_type.lower()}-{server_id}-{meeting_id}"
         ),
         "name": meeting.get("meeting_name"),
         "address": meeting.get(
@@ -507,7 +609,7 @@ def na_to_row(meeting, server_id, fmt):
         "longitude": _num(
             meeting.get("longitude")
         ),
-        "meeting_type": "NA",
+        "meeting_type": meeting_type,
         "meeting_day": (
             WEEKDAYS[day_index]
             if day_index is not None
@@ -543,6 +645,42 @@ def fetch_aa_feed(feed_url):
             "AA feed did not return a JSON array"
         )
     return data
+# ---------------------------------------------------------------------------
+# Transform AA meeting
+# ---------------------------------------------------------------------------
+def discover_aa_feed(site_url):
+    """
+    Probe an AA area website for a machine-readable meeting feed.
+    Tries the standard TSML and BMLT endpoints in order and returns
+    (meetings, kind) for the first endpoint that returns a usable
+    JSON list. Returns (None, None) when the site has no feed.
+    """
+    base = site_url.rstrip("/")
+    for endpoint, kind in AA_FEED_ENDPOINTS:
+        try:
+            resp = requests.get(
+                base + endpoint,
+                timeout=20,
+                headers=REQUEST_HEADERS,
+            )
+        except requests.RequestException:
+            continue
+        if resp.status_code != 200:
+            continue
+        try:
+            data = resp.json()
+        except ValueError:
+            continue
+        # Newer TSML block endpoints wrap the list in an object.
+        if isinstance(data, dict):
+            data = data.get("meetings")
+        if (
+            isinstance(data, list)
+            and data
+            and isinstance(data[0], dict)
+        ):
+            return data, kind
+    return None, None
 # ---------------------------------------------------------------------------
 # Transform AA meeting
 # ---------------------------------------------------------------------------
@@ -817,57 +955,150 @@ def main():
     # -----------------------------------------------------------------------
     # AA
     # -----------------------------------------------------------------------
-    print("\nFetching AA Meeting Guide feeds...\n")
-    if not AA_FEED_URLS:
-        print(
-            "  No AA feeds configured."
-        )
-        print(
-            "  Set AA_FEED_URLS to a comma-separated "
-            "list of Meeting Guide feed URLs."
-        )
-    for index, feed_url in enumerate(
-        AA_FEED_URLS,
-        start=1,
-    ):
-        feed_id = _safe_source_id(
-            feed_url
-        )
-        if not feed_id:
-            feed_id = f"feed-{index}"
-        try:
-            meetings = fetch_aa_feed(
+    no_feed_areas = []
+    if AA_FEED_URLS:
+        print("\nFetching AA Meeting Guide feeds...\n")
+        for index, feed_url in enumerate(
+            AA_FEED_URLS,
+            start=1,
+        ):
+            feed_id = _safe_source_id(
                 feed_url
             )
-            rows = []
-            for meeting in meetings:
-                if not isinstance(meeting, dict):
-                    continue
-                meeting_rows = aa_to_rows(
-                    meeting,
-                    feed_id,
+            if not feed_id:
+                feed_id = f"feed-{index}"
+            try:
+                meetings = fetch_aa_feed(
+                    feed_url
                 )
-                rows.extend(
-                    meeting_rows
+                rows = []
+                for meeting in meetings:
+                    if not isinstance(meeting, dict):
+                        continue
+                    meeting_rows = aa_to_rows(
+                        meeting,
+                        feed_id,
+                    )
+                    rows.extend(
+                        meeting_rows
+                    )
+                all_rows.extend(rows)
+                aa_count += len(rows)
+                print(
+                    f"  AA feed {index:<3} "
+                    f"{len(rows):>5} meetings"
                 )
-            all_rows.extend(rows)
-            aa_count += len(rows)
+                print(
+                    f"      {feed_url}"
+                )
+            except Exception as exc:
+                failed_sources.append(
+                    f"AA: {feed_url}"
+                )
+                print(
+                    f"  AA feed {index:<3} "
+                    f"FAILED ({exc})"
+                )
+            time.sleep(1)
+    else:
+        print(
+            "\nSyncing AA meetings from "
+            "area websites...\n"
+        )
+        for (
+            area_num,
+            area_name,
+            site_url,
+        ) in AA_AREA_SITES:
+            label = (
+                f"Area {area_num} {area_name}"
+            )
+            try:
+                if (
+                    area_num
+                    == OKLAHOMA_AREA_NUMBER
+                ):
+                    meetings = fetch_aa_feed(
+                        OKLAHOMA_FEED_URL
+                    )
+                    kind = "meeting_guide"
+                    feed_id = _safe_source_id(
+                        OKLAHOMA_FEED_URL
+                    )
+                else:
+                    (
+                        meetings,
+                        kind,
+                    ) = discover_aa_feed(
+                        site_url
+                    )
+                    if meetings is None:
+                        no_feed_areas.append(
+                            label
+                        )
+                        print(
+                            f"  {label:<50} "
+                            "no feed found"
+                        )
+                        time.sleep(0.5)
+                        continue
+                    feed_id = (
+                        f"area-{area_num}"
+                    )
+                rows = []
+                for meeting in meetings:
+                    if not isinstance(meeting, dict):
+                        continue
+                    if not (
+                        meeting.get("name")
+                        or meeting.get(
+                            "meeting_name"
+                        )
+                    ):
+                        continue
+                    if kind == "bmlt":
+                        row = na_to_row(
+                            meeting,
+                            area_num,
+                            "bmlt",
+                            "AA",
+                        )
+                        if (
+                            row
+                            and row.get(
+                                "meeting_guide_id"
+                            )
+                        ):
+                            rows.append(row)
+                    else:
+                        rows.extend(
+                            aa_to_rows(
+                                meeting,
+                                feed_id,
+                            )
+                        )
+                all_rows.extend(rows)
+                aa_count += len(rows)
+                print(
+                    f"  {label:<50} "
+                    f"{len(rows):>5} meetings "
+                    f"({kind})"
+                )
+            except Exception as exc:
+                failed_sources.append(
+                    f"AA: {label}"
+                )
+                print(
+                    f"  {label:<50} "
+                    f"FAILED ({exc})"
+                )
+            time.sleep(0.5)
+        if no_feed_areas:
             print(
-                f"  AA feed {index:<3} "
-                f"{len(rows):>5} meetings"
+                f"\n  {len(no_feed_areas)} area "
+                "website(s) publish no "
+                "machine-readable feed."
             )
-            print(
-                f"      {feed_url}"
-            )
-        except Exception as exc:
-            failed_sources.append(
-                f"AA: {feed_url}"
-            )
-            print(
-                f"  AA feed {index:<3} "
-                f"FAILED ({exc})"
-            )
-        time.sleep(1)
     # -----------------------------------------------------------------------
     # Summary
     # -----------------------------------------------------------------------
