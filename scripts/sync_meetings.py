@@ -13,6 +13,9 @@ AA:
     brochure pages with no feed; those are reported and skipped.
     Oklahoma (Area 57) keeps its long-standing explicit feed so
     its existing meeting IDs stay stable.
+    For areas whose area website publishes no feed, a
+    supplementary list of intergroup and central-office sites is
+    also probed and synced.
     Alternatively, set AA_FEED_URLS to a comma-separated list of
     Meeting Guide-compatible feed URLs to sync only those feeds.
 Usage:
@@ -191,6 +194,29 @@ OKLAHOMA_FEED_URL = (
     "https://aaoklahoma.org/wp-admin/"
     "admin-ajax.php?action=meetings"
 )
+# Supplementary intergroup and central-office feeds for areas whose
+# area website publishes no machine-readable feed. Probed with the
+# same endpoint discovery as the area websites.
+#
+# Sources whose region is already covered by a working area feed
+# (Tidewater VA, Western Kansas, St. Louis MO, Bowling Green KY)
+# are intentionally excluded to avoid duplicate meetings; they are
+# documented in the AA Intergroup Feed Directory if coverage changes.
+AA_INTERGROUP_FEEDS = [
+    ("003", "Mesa AZ", "http://aamesaaz.org"),
+    ("004", "Arkansas Central Office", "http://arkansascentraloffice.org"),
+    ("015", "Miami FL", "https://miamiaa.org"),
+    ("017", "West Hawaii", "http://www.westhawaiiaa.org"),
+    ("019", "Chicago IL (CBIAA)", "http://www.cbiaa.org"),
+    ("023", "Indianapolis IN", "https://indyaa.org"),
+    ("028", "Maine Central Service", "http://csoaamaine.org"),
+    ("033", "Grand Rapids MI", "https://grandrapidsaa.org"),
+    ("035", "Minneapolis Intergroup", "http://aaminneapolis.org"),
+    ("043", "District 43 (New Hampshire)", "http://www.district43.com"),
+    ("049", "New York Intergroup", "https://meetings.nyintergroup.org"),
+    ("053", "Central Ohio Group Fellowship", "https://aacentralohio.org"),
+    ("056", "Cincinnati OH", "https://aacincinnati.org"),
+]
 # Set AA_FEED_URLS as a comma-separated environment variable to sync
 # only a specific list of Meeting Guide feeds instead of probing the
 # area websites:
@@ -1099,6 +1125,89 @@ def main():
                 "website(s) publish no "
                 "machine-readable feed."
             )
+    # -----------------------------------------------------------------------
+    # AA intergroup supplement feeds
+    # -----------------------------------------------------------------------
+    print(
+        "\nFetching AA intergroup "
+        "supplement feeds...\n"
+    )
+    for (
+        area_num,
+        source_name,
+        site_url,
+    ) in AA_INTERGROUP_FEEDS:
+        label = (
+            f"Area {area_num} {source_name}"
+        )
+        feed_id = (
+            f"intergroup-{area_num}"
+        )
+        try:
+            (
+                meetings,
+                kind,
+            ) = discover_aa_feed(
+                site_url
+            )
+            if meetings is None:
+                no_feed_areas.append(
+                    label
+                )
+                print(
+                    f"  {label:<50} "
+                    "no feed found"
+                )
+                time.sleep(0.5)
+                continue
+            rows = []
+            for meeting in meetings:
+                if not isinstance(meeting, dict):
+                    continue
+                if not (
+                    meeting.get("name")
+                    or meeting.get(
+                        "meeting_name"
+                    )
+                ):
+                    continue
+                if kind == "bmlt":
+                    row = na_to_row(
+                        meeting,
+                        area_num,
+                        "bmlt",
+                        "AA",
+                    )
+                    if (
+                        row
+                        and row.get(
+                            "meeting_guide_id"
+                        )
+                    ):
+                        rows.append(row)
+                else:
+                    rows.extend(
+                        aa_to_rows(
+                            meeting,
+                            feed_id,
+                        )
+                    )
+            all_rows.extend(rows)
+            aa_count += len(rows)
+            print(
+                f"  {label:<50} "
+                f"{len(rows):>5} meetings "
+                f"({kind})"
+            )
+        except Exception as exc:
+            failed_sources.append(
+                f"AA: {label}"
+            )
+            print(
+                f"  {label:<50} "
+                f"FAILED ({exc})"
+            )
+        time.sleep(0.5)
     # -----------------------------------------------------------------------
     # Summary
     # -----------------------------------------------------------------------
