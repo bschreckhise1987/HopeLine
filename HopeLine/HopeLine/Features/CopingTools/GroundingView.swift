@@ -19,13 +19,15 @@ struct GroundingView: View {
     // Dismisses back to the Coping Tools hub.
     @Environment(\.dismiss) private var dismiss
 
-    // MARK: - State
+    // MARK: - Session
 
-    // The step the user is on, 0 through 4.
-    @State private var currentStepIndex = 0
+    // Progress in the exercise, owned by the Coping Tools hub so
+    // it survives leaving and returning to this screen.
+    @ObservedObject var session: GroundingSession
 
-    // True after the final step's Finish tap.
-    @State private var isComplete = false
+    init(session: GroundingSession) {
+        self.session = session
+    }
 
     // MARK: - Steps
 
@@ -96,7 +98,7 @@ struct GroundingView: View {
 
             // MARK: Step or Completion
 
-            if isComplete {
+            if session.isComplete {
 
                 completionView
                     .transition(
@@ -105,9 +107,9 @@ struct GroundingView: View {
             } else {
 
                 stepView(
-                    for: steps[currentStepIndex]
+                    for: steps[session.currentStepIndex]
                 )
-                .id(currentStepIndex)
+                .id(session.currentStepIndex)
                 .transition(
                     .asymmetric(
                         insertion: .move(
@@ -126,9 +128,12 @@ struct GroundingView: View {
 
             // MARK: Controls
 
-            if isComplete {
+            if session.isComplete {
 
                 Button("Done") {
+
+                    session.reset()
+
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
@@ -154,7 +159,7 @@ struct GroundingView: View {
         VStack(spacing: 20) {
 
             Text(
-                "Step \(currentStepIndex + 1) of \(steps.count)"
+                "Step \(session.currentStepIndex + 1) of \(steps.count)"
             )
             .font(.caption)
             .fontWeight(.semibold)
@@ -257,10 +262,10 @@ struct GroundingView: View {
             .easeInOut(duration: 0.4)
         ) {
 
-            if currentStepIndex < steps.count - 1 {
-                currentStepIndex += 1
+            if session.currentStepIndex < steps.count - 1 {
+                session.currentStepIndex += 1
             } else {
-                isComplete = true
+                session.isComplete = true
             }
         }
     }
@@ -271,11 +276,11 @@ struct GroundingView: View {
     // the user always knows the next small step.
     private var nextButtonLabel: String {
 
-        if currentStepIndex == steps.count - 1 {
+        if session.currentStepIndex == steps.count - 1 {
             return "Finish"
         }
 
-        let nextStep = steps[currentStepIndex + 1]
+        let nextStep = steps[session.currentStepIndex + 1]
 
         let noun =
             nextStep.count == 1

@@ -21,6 +21,12 @@ struct CopingToolsView: View {
     // by tool title and description as it changes.
     @State private var searchText = ""
 
+    // Exercise progress, owned here so it survives leaving and
+    // returning to an exercise. Pausing truly pauses.
+    @StateObject private var groundingSession = GroundingSession()
+
+    @StateObject private var breathingSession = BreathingSession()
+
     // MARK: - Tools
 
     // Every coping tool shown in the hub. Future stories (CSBS-56
@@ -151,9 +157,13 @@ struct CopingToolsView: View {
         case .scripture:
             ScriptureView()
         case .grounding:
-            GroundingView()
+            GroundingView(
+                session: groundingSession
+            )
         case .breathing:
-            BreathingView()
+            BreathingView(
+                session: breathingSession
+            )
         case .prompts:
             SupportivePromptsView()
         case .comingSoon:

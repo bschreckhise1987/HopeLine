@@ -18,49 +18,6 @@ struct BreathingView: View {
     // Dismisses back to the Coping Tools hub.
     @Environment(\.dismiss) private var dismiss
 
-    // MARK: - Phases
-
-    // One breath, in three phases. Each phase's duration paces
-    // both the animation and the label shown to the user.
-    private enum Phase {
-
-        case inhale
-        case hold
-        case exhale
-
-        // The length of the phase in seconds.
-        var duration: TimeInterval {
-
-            switch self {
-
-            case .inhale:
-                return 4
-
-            case .hold:
-                return 4
-
-            case .exhale:
-                return 6
-            }
-        }
-
-        // The instruction shown while the phase runs.
-        var instruction: String {
-
-            switch self {
-
-            case .inhale:
-                return "Breathe in…"
-
-            case .hold:
-                return "Hold…"
-
-            case .exhale:
-                return "Breathe out…"
-            }
-        }
-    }
-
     // MARK: - Constants
 
     // The exercise's total length: two minutes by default.
@@ -70,26 +27,21 @@ struct BreathingView: View {
     // a second.
     private let tickInterval: TimeInterval = 0.1
 
+    // MARK: - Session
+
+    // Progress in the exercise, owned by the Coping Tools hub so
+    // it survives leaving and returning to this screen.
+    @ObservedObject var session: BreathingSession
+
+    init(session: BreathingSession) {
+        self.session = session
+    }
+
     // MARK: - State
-
-    // The phase currently running.
-    @State private var phase: Phase = .inhale
-
-    // How long the current phase has been running.
-    @State private var phaseElapsed: TimeInterval = 0
-
-    // How long the whole exercise has run.
-    @State private var totalElapsed: TimeInterval = 0
 
     // The breathing circle's current size, from 0.45 (resting)
     // to 1.0 (full breath).
     @State private var circleScale: Double = 0.45
-
-    // True when the user has paused the exercise.
-    @State private var isPaused = false
-
-    // True when the exercise has finished its full duration.
-    @State private var isComplete = false
 
     // The timer driving the exercise.
     @State private var timer: Timer?
@@ -121,7 +73,7 @@ struct BreathingView: View {
 
             // MARK: Exercise or Completion
 
-            if isComplete {
+            if session.isComplete {
 
                 completionView
                     .transition(
@@ -139,9 +91,12 @@ struct BreathingView: View {
 
             // MARK: Controls
 
-            if isComplete {
+            if session.isComplete {
 
                 Button("Done") {
+
+                    session.reset()
+
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
@@ -156,12 +111,32 @@ struct BreathingView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
 
-            startTimer()
+            if session.isComplete {
+                return
+            }
 
-            // The first inhale begins as the screen appears.
-            applyAnimation(
-                for: .inhale
-            )
+            if session.totalElapsed == 0 {
+
+                // A fresh exercise: the first inhale begins as
+                // the screen appears.
+                startTimer()
+
+                applyAnimation(
+                    for: .inhale
+                )
+            } else {
+
+                // Returning to an exercise in progress opens it
+                // paused, so nothing starts breathing without a
+                // tap.
+                snapCircleToPhase()
+
+                withAnimation {
+                    session.isPaused = true
+                }
+
+                startTimer()
+            }
         }
         .onDisappear {
             stopTimer()
@@ -196,15 +171,15 @@ struct BreathingView: View {
             VStack(spacing: 6) {
 
                 Text(
-                    isPaused
+                    session.isPaused
                         ? "Paused"
-                        : phase.instruction
+                        : session.phase.instruction
                 )
                 .font(.title3)
                 .fontWeight(.semibold)
 
                 Text(
-                    isPaused
+                    session.isPaused
                         ? "Take your time."
                         : "Follow the circle."
                 )
@@ -252,9 +227,9 @@ struct BreathingView: View {
             } label: {
 
                 Label(
-                    isPaused ? "Resume" : "Pause",
+                    session.isPaused ? "Resume" : "Pause",
                     systemImage:
-                        isPaused
+                        session.isPaused
                         ? "play.fill"
                         : "pause.fill"
                 )
@@ -303,16 +278,16 @@ struct BreathingView: View {
     // the total time, and any phase or completion transition.
     private func tick() {
 
-        guard !isPaused, !isComplete else {
+        guard !session.isPaused, !session.isComplete else {
             return
         }
 
-        phaseElapsed += tickInterval
-        totalElapsed += tickInterval
+        session.phaseElapsed += tickInterval
+        session.totalElapsed += tickInterval
 
-        if totalElapsed >= totalDuration {
+        if session.totalElapsed >= totalDuration {
             finish()
-        } else if phaseElapsed >= phase.duration {
+        } else if session.phaseElapsed >= session.phase.duration {
             nextPhase()
         }
     }
@@ -323,9 +298,9 @@ struct BreathingView: View {
     // circle's animation to match it.
     private func nextPhase() {
 
-        let next: Phase
+        let next: BreathingPhase
 
-        switch phase {
+        switch session.phase {
 
         case .inhale:
             next = .hold
@@ -337,8 +312,8 @@ struct BreathingView: View {
             next = .inhale
         }
 
-        phaseElapsed = 0
-        phase = next
+        session.phaseElapsed = 0
+        session.phase = next
 
         applyAnimation(
             for: next
@@ -351,7 +326,7 @@ struct BreathingView: View {
     // paced to the phase's own duration so the circle and the
     // breath stay in step.
     private func applyAnimation(
-        for newPhase: Phase
+        for newPhase: BreathingPhase
     ) {
 
         let targetScale =
@@ -369,13 +344,25 @@ struct BreathingView: View {
         }
     }
 
+    // MARK: - Snap Circle to Phase
+
+    // Sets the circle to the phase's resting size without
+    // animating, used when returning to a paused exercise.
+    private func snapCircleToPhase() {
+
+        circleScale =
+            session.phase == .exhale
+            ? 0.45
+            : 1.0
+    }
+
     // MARK: - Pause
 
     // Freezes or resumes the exercise exactly where it is.
     private func togglePause() {
 
         withAnimation {
-            isPaused.toggle()
+            session.isPaused.toggle()
         }
     }
 
@@ -388,7 +375,7 @@ struct BreathingView: View {
         stopTimer()
 
         withAnimation {
-            isComplete = true
+            session.isComplete = true
         }
     }
 
@@ -399,7 +386,7 @@ struct BreathingView: View {
 
         let remainingSeconds = max(
             0,
-            Int(totalDuration - totalElapsed)
+            Int(totalDuration - session.totalElapsed)
         )
 
         let minutes = remainingSeconds / 60
