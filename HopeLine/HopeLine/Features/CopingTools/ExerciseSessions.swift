@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import Combine
 
 // Progress holders for the coping exercises. The Coping Tools hub
 // owns one session per exercise and passes it in, so progress
