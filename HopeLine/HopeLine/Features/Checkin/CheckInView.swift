@@ -519,6 +519,10 @@ struct CheckInView: View {
                 selectedMoods: Array(selectedMoods)
             )
 
+            // Moves the goal ring forward the moment
+            // the check-in saves.
+            CheckInGoalStore.shared.handleCheckInSaved()
+
             showSuccess = true
         } catch {
             errorMessage = error.localizedDescription

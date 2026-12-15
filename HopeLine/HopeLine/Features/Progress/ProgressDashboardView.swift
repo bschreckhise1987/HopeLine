@@ -26,6 +26,9 @@ struct ProgressDashboardView: View {
     // An empty list shows the section's empty state.
     @State private var history: [CheckInHistoryEntry] = []
 
+    // The check-in count and personal goal behind the goal ring.
+    @ObservedObject private var goalStore = CheckInGoalStore.shared
+
     // MARK: - Services
 
     private let badgeService = BadgeService.shared
@@ -39,6 +42,10 @@ struct ProgressDashboardView: View {
     var body: some View {
 
         List {
+
+            // MARK: Check-In Goal
+
+            goalSection
 
             if let collection {
 
@@ -77,6 +84,48 @@ struct ProgressDashboardView: View {
         .task {
             await loadCollection()
             await loadHistory()
+            await goalStore.load()
+        }
+    }
+
+    // MARK: - Goal Section
+
+    // The personal check-in goal: the ring plus a stepper to
+    // change the goal. It sits above the summary so showing up
+    // is the first thing the screen celebrates.
+    private var goalSection: some View {
+        Section {
+
+            CheckInGoalRingView(
+                count: goalStore.checkInCount,
+                goal: goalStore.goal
+            )
+
+            Stepper(
+                value: Binding(
+                    get: {
+                        goalStore.goal
+                    },
+                    set: { newGoal in
+
+                        goalStore.setGoal(
+                            newGoal
+                        )
+                    }
+                ),
+                in: 1...365
+            ) {
+
+                Text(
+                    "Goal: \(goalStore.goal) check-ins"
+                )
+            }
+        } header: {
+            Text("Your Check-In Goal")
+        } footer: {
+            Text(
+                "Your goal is saved on this device — there's no wrong number."
+            )
         }
     }
 

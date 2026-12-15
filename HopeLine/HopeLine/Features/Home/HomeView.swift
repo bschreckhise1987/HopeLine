@@ -17,6 +17,9 @@ struct HomeView: View {
     // Today's Scripture shown in the Home card.
     @State private var dailyScripture: DailyScripture?
 
+    // The check-in count and personal goal behind the goal ring.
+    @ObservedObject private var goalStore = CheckInGoalStore.shared
+
     // Uses the shared service instance — ScriptureService
     // has a private initializer (singleton pattern).
     private let scriptureService = ScriptureService.shared
@@ -58,6 +61,13 @@ struct HomeView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
+
+                        // The personal goal ring: how many days of
+                        // showing up so far, toward the user's goal.
+                        CheckInGoalRingView(
+                            count: goalStore.checkInCount,
+                            goal: goalStore.goal
+                        )
                     }
 
                     // MARK: - HopeLine Features
@@ -221,6 +231,10 @@ struct HomeView: View {
                 // Loads today's Scripture when
                 // the Home screen first appears.
                 await loadDailyScripture()
+
+                // Loads the check-in count and goal
+                // for the ring.
+                await goalStore.load()
             }
             .toolbar {
 
