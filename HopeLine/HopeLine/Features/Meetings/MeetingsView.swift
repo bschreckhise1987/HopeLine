@@ -33,6 +33,22 @@ struct MeetingsView: View {
     @State private var isLoadingMeetings = false
     @State private var meetingsErrorMessage: String?
 
+    // MARK: - Location Search State
+
+    // The text typed into the city / postal code search field.
+    @State private var locationSearchText = ""
+
+    // True while a city or postal code is being looked up.
+    @State private var isSearchingLocation = false
+
+    // An inline message under the search field when a place
+    // can't be found or the lookup fails.
+    @State private var locationSearchMessage: String?
+
+    // The friendly name of the place the meetings are centered
+    // on, like "Canton, OH". nil means device location.
+    @State private var searchedPlaceName: String?
+
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -130,15 +146,119 @@ struct MeetingsView: View {
                     RoundedRectangle(cornerRadius: 16)
                 )
 
+                // MARK: - Location Search
+
+                // For when the user can't or doesn't want to use
+                // device location: type a city, town, or postal
+                // code and search there instead.
+                VStack(alignment: .leading, spacing: 12) {
+
+                    Label(
+                        "Search by City, Town, or Postal Code",
+                        systemImage: "location.magnifyingglass"
+                    )
+                    .font(.headline)
+
+                    HStack(spacing: 12) {
+
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+
+                        TextField(
+                            "City, town or postal code",
+                            text: $locationSearchText
+                        )
+                        .onSubmit {
+
+                            Task {
+                                await searchByPlace()
+                            }
+                        }
+
+                        if isSearchingLocation {
+
+                            ProgressView()
+                        }
+                    }
+                    .padding()
+                    .background(
+                        Color(.secondarySystemBackground)
+                    )
+                    .clipShape(
+                        RoundedRectangle(cornerRadius: 12)
+                    )
+
+                    HStack(spacing: 12) {
+
+                        Button {
+
+                            Task {
+                                await searchByPlace()
+                            }
+                        } label: {
+
+                            Label(
+                                "Search",
+                                systemImage: "magnifyingglass"
+                            )
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(
+                            !hasLocationSearchText
+                                || isSearchingLocation
+                        )
+
+                        Button {
+
+                            locationSearchText = ""
+                            locationSearchMessage = nil
+
+                            locationService.requestLocation()
+                        } label: {
+
+                            Label(
+                                "Use My Location",
+                                systemImage: "location.fill"
+                            )
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isSearchingLocation)
+                    }
+
+                    if let locationSearchMessage {
+
+                        Text(locationSearchMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding()
+                .frame(
+                    maxWidth: .infinity,
+                    alignment: .leading
+                )
+                .background(
+                    Color(.secondarySystemBackground)
+                )
+                .clipShape(
+                    RoundedRectangle(cornerRadius: 16)
+                )
+
                 // MARK: - Map
 
                 VStack(alignment: .leading, spacing: 12) {
 
                     HStack {
 
-                        Text("Find Meetings Near You")
-                            .font(.title3)
-                            .fontWeight(.semibold)
+                        Text(
+                            searchedPlaceName == nil
+                                ? "Find Meetings Near You"
+                                : "Meetings near \(searchedPlaceName ?? "")"
+                        )
+                        .font(.title3)
+                        .fontWeight(.semibold)
 
                         Spacer()
 
@@ -241,15 +361,21 @@ struct MeetingsView: View {
                         VStack(alignment: .leading, spacing: 12) {
 
                             Label(
-                                "Waiting for Your Location",
+                                searchedPlaceName == nil
+                                    ? "Waiting for Your Location"
+                                    : "No Meetings Found There",
                                 systemImage:
-                                    "location.circle.fill"
+                                    searchedPlaceName == nil
+                                    ? "location.circle.fill"
+                                    : "magnifyingglass"
                             )
                             .font(.headline)
 
                             Text(
-                                locationService.errorMessage
-                                    ?? "HopeLine uses your location to find recovery meetings near you — wherever you are."
+                                searchedPlaceName == nil
+                                    ? (locationService.errorMessage
+                                        ?? "HopeLine uses your location to find recovery meetings near you — wherever you are. You can also search by city or postal code above.")
+                                    : "No recovery meetings were found within 100 miles of \(searchedPlaceName ?? ""). Try a nearby city or postal code."
                             )
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -378,6 +504,9 @@ struct MeetingsView: View {
                 return
             }
 
+            // Device location takes over from any place search.
+            searchedPlaceName = nil
+
             mapPosition = .region(
                 MKCoordinateRegion(
                     center: location.coordinate,
@@ -421,6 +550,68 @@ struct MeetingsView: View {
         }
 
         isLoadingMeetings = false
+    }
+
+    // MARK: - Search by Place
+
+    // True when the location search field has something to
+    // search.
+    private var hasLocationSearchText: Bool {
+
+        !locationSearchText
+            .trimmingCharacters(
+                in: .whitespacesAndNewlines
+            )
+            .isEmpty
+    }
+
+    // Geocodes the city, town, or postal code the user typed and
+    // loads the meetings around it — the same distance-sorted
+    // widening search device location uses.
+    private func searchByPlace() async {
+
+        guard
+            hasLocationSearchText,
+            !isSearchingLocation
+        else {
+            return
+        }
+
+        isSearchingLocation = true
+        locationSearchMessage = nil
+
+        do {
+
+            let place = try await GeocodingService.shared
+                .geocode(locationSearchText)
+
+            searchedPlaceName = place.name
+
+            mapPosition = .region(
+                MKCoordinateRegion(
+                    center: place.coordinate,
+                    span: MKCoordinateSpan(
+                        latitudeDelta: 0.10,
+                        longitudeDelta: 0.10
+                    )
+                )
+            )
+
+            await loadMeetings(
+                near: CLLocation(
+                    latitude: place.coordinate.latitude,
+                    longitude: place.coordinate.longitude
+                )
+            )
+        }
+
+        catch {
+
+            locationSearchMessage =
+                error.localizedDescription
+        }
+
+        isSearchingLocation = false
     }
 
     // MARK: - Directions
