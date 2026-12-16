@@ -22,6 +22,7 @@ Welcome to the official development blog for **HopeLine**, a mobile application 
 - [December 6, 2026 - Sprint 6 Preview: Tools for the Hard Moments](./blog/2026-12-06.md)
 - [December 9, 2026 - Sprint 6 Complete: Tools for the Hard Moments](./blog/2026-12-09.md)
 - [December 12, 2026 - Sprint 7 Complete: Epic 11, Finished](./blog/2026-12-12.md)
+- [December 16, 2026 - Sprint 8 Complete: Goals, Geocoding, and a Tab Bar](./blog/2026-12-16.md)
 ---
 
 ## About the Project
