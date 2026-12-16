@@ -477,18 +477,7 @@ struct MeetingsView: View {
                 placement: .topBarTrailing
             ) {
 
-                NavigationLink {
-
-                    CrisisView()
-
-                } label: {
-
-                    Image(
-                        systemName:
-                            "lifepreserver.fill"
-                    )
-                    .foregroundStyle(.red)
-                }
+                GetHelpToolbarItem()
             }
         }
 

@@ -129,6 +129,15 @@ struct CopingToolsView: View {
             }
         }
         .navigationTitle("Coping Tools")
+        .toolbar {
+
+            ToolbarItem(
+                placement: .topBarTrailing
+            ) {
+
+                GetHelpToolbarItem()
+            }
+        }
         .searchable(
             text: $searchText,
             placement: .navigationBarDrawer(

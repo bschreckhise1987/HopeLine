@@ -25,228 +25,196 @@ struct HomeView: View {
     private let scriptureService = ScriptureService.shared
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
 
-                    // MARK: - Welcome
+                // MARK: - Welcome
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Welcome to HopeLine")
-                            .font(.largeTitle)
-                            .fontWeight(.bold)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Welcome to HopeLine")
+                        .font(.largeTitle)
+                        .fontWeight(.bold)
 
-                        Text("Take today one step at a time.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text("Take today one step at a time.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
 
-                    // MARK: - Daily Check-In
+                // MARK: - Daily Check-In
 
-                    // The biggest button on the screen — the daily
-                    // check-in is the heart of the app.
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("How are you doing today?")
-                            .font(.title2)
-                            .fontWeight(.semibold)
-
-                        NavigationLink {
-                            CheckInView()
-                        } label: {
-                            Label(
-                                "Daily Check-In",
-                                systemImage: "heart.fill"
-                            )
-                            .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-
-                        // The personal goal ring: how many days of
-                        // showing up so far, toward the user's goal.
-                        CheckInGoalRingView(
-                            count: goalStore.checkInCount,
-                            goal: goalStore.goal
-                        )
-                    }
-
-                    // MARK: - HopeLine Features
-
-                    Text("Your HopeLine")
+                // The biggest button on the screen — the daily
+                // check-in is the heart of the app.
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("How are you doing today?")
                         .font(.title2)
                         .fontWeight(.semibold)
 
-                    LazyVGrid(
-                        columns: [
-                            GridItem(.flexible()),
-                            GridItem(.flexible())
-                        ],
-                        spacing: 16
-                    ) {
-
-                        // MARK: Journal
-
-                        NavigationLink {
-                            JournalView()
-                        } label: {
-                            HomeFeatureCard(
-                                title: "Journal",
-                                subtitle: "Write and reflect",
-                                icon: "book.closed.fill"
-                            )
-                        }
-                        .buttonStyle(.plain)
-
-                        // MARK: Prayer
-
-                        NavigationLink {
-                            PrayerView()
-                        } label: {
-                            HomeFeatureCard(
-                                title: "Prayer",
-                                subtitle: "Prayer requests",
-                                icon: "hands.sparkles.fill"
-                            )
-                        }
-                        .buttonStyle(.plain)
-
-                        // MARK: Meetings
-
-                        NavigationLink {
-                            MeetingsView()
-                        } label: {
-                            HomeFeatureCard(
-                                title: "Meetings",
-                                subtitle: "Find support",
-                                icon: "person.3.fill"
-                            )
-                        }
-                        .buttonStyle(.plain)
-
-                        // MARK: Progress
-
-                        NavigationLink {
-                            ProgressDashboardView()
-                        } label: {
-                            HomeFeatureCard(
-                                title: "Progress",
-                                subtitle: "See your journey",
-                                icon: "chart.line.uptrend.xyaxis"
-                            )
-                        }
-                        .buttonStyle(.plain)
-
-                        // MARK: Coping Tools
-
-                        NavigationLink {
-                            CopingToolsView()
-                        } label: {
-                            HomeFeatureCard(
-                                title: "Coping Tools",
-                                subtitle: "Support for right now",
-                                icon: "leaf.fill"
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    // MARK: - Daily Scripture
-
-                    // Live card showing today's Scripture.
-                    // Tapping opens the full Scripture screen.
-
                     NavigationLink {
-                        ScriptureView()
-                    } label: {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Label(
-                                "Daily Scripture",
-                                systemImage: "cross.fill"
-                            )
-                            .font(.headline)
-
-                            if let scripture = dailyScripture {
-
-                                // A short preview of today's verse.
-                                Text(
-                                    scripture.verseText
-                                )
-                                .font(.body)
-                                .lineLimit(3)
-                                .foregroundStyle(.secondary)
-
-                                Text(
-                                    scripture.verseReference
-                                )
-                                .font(.caption)
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.blue)
-                            } else {
-
-                                // Shown while today's
-                                // Scripture loads.
-                                Text(
-                                    "Tap to read today's Scripture."
-                                )
-                                .font(.body)
-                                .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding()
-                        .frame(
-                            maxWidth: .infinity,
-                            alignment: .leading
-                        )
-                        .background(
-                            Color(.secondarySystemBackground)
-                        )
-                        .clipShape(
-                            RoundedRectangle(cornerRadius: 16)
-                        )
-                    }
-                    .buttonStyle(.plain)
-
-                    // MARK: - Help
-
-                    // Opens the crisis support screen.
-                    NavigationLink {
-
-                        CrisisView()
-
+                        CheckInView()
                     } label: {
                         Label(
-                            "I Need Help",
-                            systemImage: "lifepreserver.fill"
+                            "Daily Check-In",
+                            systemImage: "heart.fill"
                         )
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(.red)
                     .controlSize(.large)
+
+                    // The personal goal ring: how many days of
+                    // showing up so far, toward the user's goal.
+                    CheckInGoalRingView(
+                        count: goalStore.checkInCount,
+                        goal: goalStore.goal
+                    )
                 }
-                .padding()
-            }
-            .navigationTitle("HopeLine")
-            .task {
-                // Loads today's Scripture when
-                // the Home screen first appears.
-                await loadDailyScripture()
 
-                // Loads the check-in count and goal
-                // for the ring.
-                await goalStore.load()
-            }
-            .toolbar {
+                // MARK: - HopeLine Features
 
-                ToolbarItem(
-                    placement: .topBarTrailing
+                Text("Your HopeLine")
+                    .font(.title2)
+                    .fontWeight(.semibold)
+
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible()),
+                        GridItem(.flexible())
+                    ],
+                    spacing: 16
                 ) {
+
+                    // MARK: Journal
+
                     NavigationLink {
-                        SettingsView()                    } label: {
-                        Image(systemName: "gearshape.fill")
+                        JournalView()
+                    } label: {
+                        HomeFeatureCard(
+                            title: "Journal",
+                            subtitle: "Write and reflect",
+                            icon: "book.closed.fill"
+                        )
                     }
-                        .accessibilityLabel("Settings")
+                    .buttonStyle(.plain)
+
+                    // MARK: Prayer
+
+                    NavigationLink {
+                        PrayerView()
+                    } label: {
+                        HomeFeatureCard(
+                            title: "Prayer",
+                            subtitle: "Prayer requests",
+                            icon: "hands.sparkles.fill"
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
+
+                // MARK: - Daily Scripture
+
+                // Live card showing today's Scripture.
+                // Tapping opens the full Scripture screen.
+
+                NavigationLink {
+                    ScriptureView()
+                } label: {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label(
+                            "Daily Scripture",
+                            systemImage: "cross.fill"
+                        )
+                        .font(.headline)
+
+                        if let scripture = dailyScripture {
+
+                            // A short preview of today's verse.
+                            Text(
+                                scripture.verseText
+                            )
+                            .font(.body)
+                            .lineLimit(3)
+                            .foregroundStyle(.secondary)
+
+                            Text(
+                                scripture.verseReference
+                            )
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.blue)
+                        } else {
+
+                            // Shown while today's
+                            // Scripture loads.
+                            Text(
+                                "Tap to read today's Scripture."
+                            )
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding()
+                    .frame(
+                        maxWidth: .infinity,
+                        alignment: .leading
+                    )
+                    .background(
+                        Color(.secondarySystemBackground)
+                    )
+                    .clipShape(
+                        RoundedRectangle(cornerRadius: 16)
+                    )
+                }
+                .buttonStyle(.plain)
+
+                // MARK: - Help
+
+                // Jumps straight to the Help tab, so urgent
+                // support is one tap away.
+                Button {
+
+                    TabRouter.shared.selection = .help
+
+                } label: {
+                    Label(
+                        "I Need Help",
+                        systemImage: "lifepreserver.fill"
+                    )
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+                .controlSize(.large)
+            }
+            .padding()
+        }
+        .navigationTitle("HopeLine")
+        .task {
+            // Loads today's Scripture when
+            // the Home screen first appears.
+            await loadDailyScripture()
+
+            // Loads the check-in count and goal
+            // for the ring.
+            await goalStore.load()
+        }
+        .toolbar {
+
+            ToolbarItem(
+                placement: .topBarTrailing
+            ) {
+
+                GetHelpToolbarItem()
+            }
+
+            ToolbarItem(
+                placement: .topBarTrailing
+            ) {
+                NavigationLink {
+                    SettingsView()
+                } label: {
+                    Image(systemName: "gearshape.fill")
+                }
+                .accessibilityLabel("Settings")
             }
         }
     }

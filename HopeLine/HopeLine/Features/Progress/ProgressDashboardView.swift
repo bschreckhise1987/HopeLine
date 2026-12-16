@@ -81,6 +81,15 @@ struct ProgressDashboardView: View {
             }
         }
         .navigationTitle("Your Progress")
+        .toolbar {
+
+            ToolbarItem(
+                placement: .topBarTrailing
+            ) {
+
+                GetHelpToolbarItem()
+            }
+        }
         .task {
             await loadCollection()
             await loadHistory()

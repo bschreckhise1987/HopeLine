@@ -18,7 +18,7 @@ struct AuthenticationRootView: View {
             if auth.isLoading {
                 ProgressView("Loading HopeLine...")
             } else if auth.isAuthenticated {
-                HomeView()
+                MainTabView()
             } else {
                 LoginView()
             }
