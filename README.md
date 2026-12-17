@@ -12,12 +12,14 @@ This README provides the information needed to install, access, and test the app
 CURRENT FEATURES
 --------------------------------------------------
 - Daily mood check-in with categories, moods, and optional notes
-- Coping tools hub with a searchable list of exercises and resources
-- Progress screen with check-in charts, recent history, and a badge collection
+- Personal check-in goal shown as a progress ring on Home and Progress, with a user-set goal (default 30) that persists across restarts
+- Bottom tab bar with Home, Tools, Progress, Meetings, and Help tabs, each keeping its place when switching, and urgent support reachable from every screen
+- Coping tools hub with 5-4-3-2-1 grounding, gentle breathing, journaling, daily Scripture and prayer, and supportive prompts — exercises pause and remember your progress when you leave and return
+- Progress screen with the goal ring, check-in charts, recent history, and a badge collection
 - Journal for writing and reflecting on the recovery journey
 - Prayer wall for sharing and supporting community prayer requests
 - Daily Scripture, encouragement themes, and saved verses
-- Recovery meeting finder with nearby search, meeting favorites, and AA/NA coverage
+- Recovery meeting finder with nearby search, city or postal code search, meeting favorites, and AA/NA coverage
 - Crisis support screen with hotlines and trusted-person contacts
 - Account management with profile settings and password reset
 
@@ -48,7 +50,7 @@ This account has been established specifically for testing and reviewing the Hop
 
 ACCESSING APPLICATION FEATURES
 --------------------------------------------------
-After signing in with the test account, the reviewer can access the available HopeLine features through the application's navigation.
+After signing in with the test account, the reviewer can access the available HopeLine features through the five tabs at the bottom of the screen: Home, Tools, Progress, Meetings, and Help. Urgent support is also available from any screen through the Get help button or the Help tab.
 
 An active internet connection is recommended because features that communicate with the application's backend require network access.
 
@@ -94,7 +96,7 @@ For the fastest way to begin testing:
    Email: test@hopeline.com
    Password: 12345678
 
-5. Explore the available HopeLine features through the application navigation.
+5. Explore the available HopeLine features through the bottom tab bar.
 
 
 ==================================================
